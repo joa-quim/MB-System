@@ -275,7 +275,8 @@ class MbmeshTest(unittest.TestCase):
       proc = subprocess.run([cmd, '-I', 'multibeam/datalistp.mb-1'],
                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                              stderr=subprocess.STDOUT, cwd=survey, check=False)
-      self.assertIn('output=multibeam/mbmesh_output', proc.stdout.decode())
+      # Windows prints the joined path with a backslash
+      self.assertIn('output=multibeam/mbmesh_output', proc.stdout.decode().replace('\\', '/'))
       proc = subprocess.run([cmd, '-I', 'multibeam/datalistp.mb-1', '-O', 'elsewhere'],
                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                              stderr=subprocess.STDOUT, cwd=survey, check=False)

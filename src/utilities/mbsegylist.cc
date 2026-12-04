@@ -442,6 +442,7 @@ int main(int argc, char **argv) {
 	double time_d, time_d_old;
 	double navlon, navlat;
 	double factor, sensordepth, waterdepth;
+	bool projected_warned = false;
 	double delay, interval;
 	double seconds;
 
@@ -472,7 +473,7 @@ int main(int argc, char **argv) {
 			if (traceheader.elev_scalar < 0)
 				factor = 1.0 / ((float)(-traceheader.elev_scalar));
 			else
-				factor = (float)traceheader.elev_scalar;
+				factor = traceheader.elev_scalar > 0 ? (double)traceheader.elev_scalar : 1.0;
 			if (traceheader.grp_elev != 0)
 				sensordepth = -factor * traceheader.grp_elev;
 			else if (traceheader.src_elev != 0)
@@ -487,18 +488,17 @@ int main(int argc, char **argv) {
 				waterdepth = -traceheader.src_elev;
 			else
 				waterdepth = 0;
-			if (traceheader.coord_scalar < 0)
-				factor = 1.0 / ((float)(-traceheader.coord_scalar)) / 3600.0;
-			else
-				factor = (float)traceheader.coord_scalar / 3600.0;
-			if (traceheader.src_long != 0)
-				navlon = factor * ((float)traceheader.src_long);
-			else
-				navlon = factor * ((float)traceheader.grp_long);
-			if (traceheader.src_lat != 0)
-				navlat = factor * ((float)traceheader.src_lat);
-			else
-				navlat = factor * ((float)traceheader.grp_lat);
+			int coordinate_type;
+			mb_segy_get_position(verbose, &traceheader, &coordinate_type, &navlon, &navlat, &error);
+			if (coordinate_type == MB_SEGY_COORDINATES_PROJECTED) {
+				/* projected coordinates: no geographic position */
+				navlon = 0.0;
+				navlat = 0.0;
+				if (!projected_warned) {
+					fprintf(stderr, "\nWarning: segy file %s has projected coordinates; positions are not available\n", file);
+					projected_warned = true;
+				}
+			}
 			if (lonflip < 0) {
 				if (navlon > 0.)
 					navlon = navlon - 360.;
@@ -788,7 +788,7 @@ int main(int argc, char **argv) {
 					if (traceheader.elev_scalar < 0)
 						factor = 1.0 / ((float)(-traceheader.elev_scalar));
 					else
-						factor = (float)traceheader.elev_scalar;
+						factor = traceheader.elev_scalar > 0 ? (double)traceheader.elev_scalar : 1.0;
 					if (traceheader.grp_elev != 0)
 						sensordepth = -factor * traceheader.grp_elev;
 					else if (traceheader.src_elev != 0)
@@ -804,7 +804,7 @@ int main(int argc, char **argv) {
 					if (traceheader.elev_scalar < 0)
 						factor = 1.0 / ((float)(-traceheader.elev_scalar));
 					else
-						factor = (float)traceheader.elev_scalar;
+						factor = traceheader.elev_scalar > 0 ? (double)traceheader.elev_scalar : 1.0;
 					if (traceheader.src_wbd != 0)
 						waterdepth = -factor * traceheader.src_wbd;
 					else if (traceheader.grp_wbd != 0)

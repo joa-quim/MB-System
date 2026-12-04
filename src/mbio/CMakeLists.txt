@@ -90,6 +90,7 @@ set(SRC
     mbr_em710raw.c
     mbr_emoldraw.c
     mbr_hir2rnav.c
+    mbr_hisasall.c
     mbr_hs10jams.c
     mbr_hsatlraw.c
     mbr_hsds2lam.c
@@ -142,6 +143,7 @@ set(SRC
     mbr_sburicen.c
     mbr_sburivax.c
     mbr_segysegy.c
+    mbr_simekraw.c
     mbr_soirovnv.c
     mbr_soiusbln.c
     mbr_swplssxi.c
@@ -158,6 +160,7 @@ set(SRC
     mbsys_elac.c
     mbsys_elacmk2.c
     mbsys_hdcs.c
+    mbsys_hisas.c
     mbsys_hs10.c
     mbsys_hsds.c
     mbsys_hsmd.c
@@ -183,6 +186,7 @@ set(SRC
     mbsys_simrad.c
     mbsys_simrad2.c
     mbsys_simrad3.c
+    mbsys_simradek.c
     mbsys_singlebeam.c
     mbsys_stereopair.c
     mbsys_surf.c

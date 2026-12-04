@@ -226,5 +226,9 @@ if(buildTests)
     endif()
   endforeach()
 
-  add_test(NAME mbmesh_test COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/tests/mbmesh_test.py")
+  # run through the interpreter: Windows cannot execute a .py file directly
+  find_package(Python3 COMPONENTS Interpreter)
+  if(Python3_Interpreter_FOUND)
+    add_test(NAME mbmesh_test COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tests/mbmesh_test.py")
+  endif()
 endif()

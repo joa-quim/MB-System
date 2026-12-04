@@ -677,6 +677,15 @@ The following swath mapping sonar data formats are supported in this version of
     Informal Description: SOI ROV navigation format(s)
     Attributes:           SOI navigation, ascii, Schmidt Ocean Institute
 
+    MBIO Data Format ID:  177
+    Format name:          MBF_SIMEKRAW
+    Informal Description: Simrad/Kongsberg single beam echosounder *.raw
+    Attributes:           Simrad EK60, ES60, ES70, EK80, ES80 and
+                          Kongsberg EA640, EA440 echosounders,
+                          water column of one beam per channel,
+                          bottom depth per channel, binary datagrams,
+                          single files, read only, Kongsberg.
+
     MBIO Data Format ID:  181
     Format name:          MBF_SAMESURF
     Informal Description: SAM Electronics SURF format.
@@ -727,6 +736,16 @@ The following swath mapping sonar data formats are supported in this version of
                           xtf variant, single files,
                           low frequency sidescan returned as
                           survey data, Benthos.
+
+    MBIO Data Format ID:  212
+    Format name:          MBF_HISASALL
+    Informal Description: Kongsberg HISAS sidescan in *.all files
+    Attributes:           Kongsberg HISAS synthetic aperture sonar,
+                          sidescan, variable pixels, binary datagrams,
+                          single files, raw per-side files use the
+                          navigation of the HISAS-N- file,
+                          vehicle positions (no lever arm),
+                          read only, Kongsberg.
 
     MBIO Data Format ID:  221
     Format name:          MBF_SWPLSSXI

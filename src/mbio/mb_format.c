@@ -354,6 +354,12 @@ int mb_format_register(int verbose, int *format, void *mbio_ptr, int *error) {
   else if (*format == MBF_XTFB1624) {
     status = mbr_register_xtfb1624(verbose, mbio_ptr, error);
   }
+  else if (*format == MBF_HISASALL) {
+    status = mbr_register_hisasall(verbose, mbio_ptr, error);
+  }
+  else if (*format == MBF_SIMEKRAW) {
+    status = mbr_register_simekraw(verbose, mbio_ptr, error);
+  }
   else if (*format == MBF_SWPLSSXI) {
     status = mbr_register_swplssxi(verbose, mbio_ptr, error);
   }
@@ -940,6 +946,18 @@ int mb_format_info(int verbose, int *format, int *system, int *beams_bath_max, i
   }
   else if (*format == MBF_XTFB1624) {
     status = mbr_info_xtfb1624(verbose, system, beams_bath_max, beams_amp_max, pixels_ss_max, format_name, system_name,
+                               format_description, numfile, filetype, variable_beams, traveltime, beam_flagging,
+                               platform_source, nav_source, sensordepth_source, heading_source, attitude_source, svp_source,
+                               beamwidth_xtrack, beamwidth_ltrack, error);
+  }
+  else if (*format == MBF_HISASALL) {
+    status = mbr_info_hisasall(verbose, system, beams_bath_max, beams_amp_max, pixels_ss_max, format_name, system_name,
+                               format_description, numfile, filetype, variable_beams, traveltime, beam_flagging,
+                               platform_source, nav_source, sensordepth_source, heading_source, attitude_source, svp_source,
+                               beamwidth_xtrack, beamwidth_ltrack, error);
+  }
+  else if (*format == MBF_SIMEKRAW) {
+    status = mbr_info_simekraw(verbose, system, beams_bath_max, beams_amp_max, pixels_ss_max, format_name, system_name,
                                format_description, numfile, filetype, variable_beams, traveltime, beam_flagging,
                                platform_source, nav_source, sensordepth_source, heading_source, attitude_source, svp_source,
                                beamwidth_xtrack, beamwidth_ltrack, error);
@@ -1800,6 +1818,13 @@ int mb_get_format(int verbose, char *filename, char *fileroot, int *format, int 
                 sonar2swap == MBSYS_SIMRAD3_EM2040 || sonar2 == MBSYS_SIMRAD3_EM2045 ||
                 sonar2swap == MBSYS_SIMRAD3_EM2045)
               *format = MBF_EM710RAW;
+            /* Kongsberg HISAS: 1032 files carry bathymetry (format 58), 2040 files
+               carry sidescan and navigation without bathymetry (format 212) */
+            else if (sonar2 == MBSYS_SIMRAD3_HISAS1032 || sonar2swap == MBSYS_SIMRAD3_HISAS1032
+                || sonar2 == MBSYS_SIMRAD3_HISAS1034 || sonar2swap == MBSYS_SIMRAD3_HISAS1034)
+              *format = MBF_EM710RAW;
+            else if (sonar2 == MBSYS_SIMRAD3_HISAS2040 || sonar2swap == MBSYS_SIMRAD3_HISAS2040)
+              *format = MBF_HISASALL;
             else if (type2 == EM_START || type2 == EM_STOP || type2 == EM_PARAMETER)
               *format = MBF_EMOLDRAW;
             else if (type2 == EM2_START || type2 == EM2_STOP || type2 == EM2_STOP2 || type2 == EM2_STATUS ||
@@ -1874,6 +1899,13 @@ int mb_get_format(int verbose, char *filename, char *fileroot, int *format, int 
                 || sonar2 == MBSYS_SIMRAD3_EM2040 || sonar2swap == MBSYS_SIMRAD3_EM2040
                 || sonar2 == MBSYS_SIMRAD3_EM2045 || sonar2swap == MBSYS_SIMRAD3_EM2045)
               *format = MBF_EM710RAW;
+            /* Kongsberg HISAS: 1032 files carry bathymetry (format 58), 2040 files
+               carry sidescan and navigation without bathymetry (format 212) */
+            else if (sonar2 == MBSYS_SIMRAD3_HISAS1032 || sonar2swap == MBSYS_SIMRAD3_HISAS1032
+                || sonar2 == MBSYS_SIMRAD3_HISAS1034 || sonar2swap == MBSYS_SIMRAD3_HISAS1034)
+              *format = MBF_EM710RAW;
+            else if (sonar2 == MBSYS_SIMRAD3_HISAS2040 || sonar2swap == MBSYS_SIMRAD3_HISAS2040)
+              *format = MBF_HISASALL;
             else if (type2 == EM_START || type2 == EM_STOP || type2 == EM_PARAMETER)
               *format = MBF_EMOLDRAW;
             else if (type2 == EM2_START || type2 == EM2_STOP || type2 == EM2_STOP2 || type2 == EM2_STATUS ||
@@ -2731,6 +2763,33 @@ int mb_get_format(int verbose, char *filename, char *fileroot, int *format, int 
       }
       *format = MBF_RESON7K3;
       found = true;
+    }
+  }
+
+  /* look for a Simrad or Kongsberg single beam echosounder *.raw file: the
+     first datagram is a CON0 (EK60 family) or XML0 (EK80 family) datagram */
+  if (!found) {
+    int i;
+    if (strlen(filename) >= 5)
+      i = strlen(filename) - 4;
+    else
+      i = 0;
+    if ((suffix = strstr(&filename[i], ".raw")) != NULL || (suffix = strstr(&filename[i], ".RAW")) != NULL) {
+      suffix_len = strlen(suffix);
+      if (suffix_len == 4) {
+        if ((checkfp = fopen(filename, "rb")) != NULL) {
+          if (fread(buffer, 1, 8, checkfp) == 8 &&
+              (strncmp(&buffer[4], "CON0", 4) == 0 || strncmp(&buffer[4], "XML0", 4) == 0)) {
+            if (fileroot != NULL) {
+              strncpy(fileroot, filename, strlen(filename) - suffix_len);
+              fileroot[strlen(filename) - suffix_len] = '\0';
+            }
+            *format = MBF_SIMEKRAW;
+            found = true;
+          }
+          fclose(checkfp);
+        }
+      }
     }
   }
 
