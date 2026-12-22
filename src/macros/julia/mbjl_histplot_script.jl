@@ -85,7 +85,7 @@ module MbjlHistplotScript
 
 using ..MbjlUtil
 using ..MbjlLayout
-using ..MbjlGrdplotScript: baseline_gmt_defaults
+using ..MbjlGrdplotScript: baseline_gmt_defaults, gmt_figure_formats, ps_from_eps_lines
 
 export scan_data_bounds, compute_histogram_yrange, get_base_tick_linear,
        get_page_size_hist, get_base_tick_geo, LayoutHist, compute_layout_hist,
@@ -538,6 +538,9 @@ function generate_script_hist(opts::ScriptOptionsHist)::String
     j = "-J$(lay.projection)$(lay.projection_pars)"
     r = "-R$(lay.region)"
 
+    # ps is made as eps and renamed after gmt end; see gmt_figure_formats()
+    figure_formats, ps_from_eps = gmt_figure_formats(opts.output_format)
+
     lines = String[
         "#!/usr/bin/env bash",
         "#",
@@ -546,12 +549,12 @@ function generate_script_hist(opts::ScriptOptionsHist)::String
         "#",
         "set -e",
         "",
-        "gmt begin $(opts.root) $(opts.output_format)",
+        "gmt begin $(opts.root) $(figure_formats)",
         "",
     ]
 
     if opts.dpi !== nothing && opts.dpi != 0
-        push!(lines, "gmt figure $(opts.root) $(opts.output_format) E$(opts.dpi)")
+        push!(lines, "gmt figure $(opts.root) $(figure_formats) E$(opts.dpi)")
         push!(lines, "")
     end
 
@@ -600,6 +603,7 @@ function generate_script_hist(opts::ScriptOptionsHist)::String
 
     push!(lines, "gmt end")
     push!(lines, "")
+    append!(lines, ps_from_eps_lines(ps_from_eps, opts.root))
     return join(lines, "\n")
 end
 

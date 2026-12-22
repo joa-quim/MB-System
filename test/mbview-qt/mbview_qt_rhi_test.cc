@@ -32,7 +32,12 @@
  *        tile order
  *   mbview_qt_rhi_test --widgets       the QRhi views without drawing: the API,
  *        the deferred drawing, the failure label and message, input before
- *        the first frame, the mouse buttons after a lost release; returns 77
+ *        the first frame, the mouse buttons after a lost release; 8c: the
+ *        programs' message box (none without a failure parent or with one
+ *        cleared or deleted before the queued call; with one, a single
+ *        non-modal box per process with a message box's window flags,
+ *        without an event loop of its own, also after it was closed and
+ *        with another parent; its text, with the view's API); returns 77
  *        (skipped) on a platform where a QRhi can be made
  *   mbview_qt_rhi_test --render-null   the renderer with a Null QRhi: its
  *        resources, upload counts, split uploads, a failed create(), tile
@@ -74,7 +79,9 @@
  *        window opens and when it opens again after Dismiss, then a million
  *        soundings in that window ended by mb3dsoundings_end with the
  *        memory it frees, and a second map of the grid in a window of its
- *        own closed by mbview_destroy with the memory its view frees
+ *        own closed by mbview_destroy with the memory its view frees; 8c:
+ *        with the map's window as the failure parent, the failure label's
+ *        renderFailed also brings the message box, which it closes
  *   mbview_qt_rhi_test --quit close|quit|exit|float
  *        [--maps-only | [--point-size p] [--splat auto|off|on]] [grid]
  *        a program with a QRhi map, its profile window and the 3D soundings
@@ -125,6 +132,11 @@
  *   Every mode takes --watchdog s: its watchdog's limit in seconds (1 to
  *   900; else 10 for the headless modes, 60 with a window, 900 for the
  *   benches), for the runs under Metal's validation layers.
+ *   The modes with a window (--display, --quit and both benches) take
+ *   --axes: the views show their axes or north arrow (mbvq_axes.h), as the
+ *   programs show them; without it none, the library's default. --display
+ *   then compares a view's picture with the offscreen renderer's, which
+ *   draws no axes, outside the axes' corner.
  *   Both benches report the time of the renderer's create() under QRhi.
  *   --display prints it for the map, profile and soundings views after
  *   their first frame (the soundings in their dock) and for the soundings
@@ -151,6 +163,7 @@
 #include <QImage>
 #include <QLabel>
 #include <QMainWindow>
+#include <QMessageBox>
 #include <QMetaMethod>
 #include <QMouseEvent>
 #include <QPointer>
@@ -208,6 +221,7 @@ extern "C" {
 #include "mbv_input.h"
 #include "mbv_render.h"
 #include "mbvq.h"
+#include "mbvq_axes.h"
 #include "mbvq_backend.h"
 #include "mbvq_bridge.h"
 #include "mbvq_profile.h"
@@ -319,7 +333,9 @@ bool open_grid(const Grid &grid, const char *grdfile, size_t *instance, bool *pr
   float nodatavalue = -99999.0f;
   int nxy = grid.columns * grid.rows, n_columns = grid.columns, n_rows = grid.rows;
   double zmin = 1.0e9, zmax = -1.0e9, xmin = grid.xmin, xmax = grid.xmax, ymin = grid.ymin, ymax = grid.ymax;
-  double dx = (grid.xmax - grid.xmin) / (grid.columns - 1), dy = (grid.ymax - grid.ymin) / (grid.rows - 1);
+  /* one column or row has no spacing: that of the default grid then */
+  double dx = grid.columns > 1 ? (grid.xmax - grid.xmin) / (grid.columns - 1) : 0.2 / 240;
+  double dy = grid.rows > 1 ? (grid.ymax - grid.ymin) / (grid.rows - 1) : 0.15 / 180;
   float *values = nullptr;
   std::vector<float> synthetic;
   if (grdfile != nullptr) {
@@ -1650,8 +1666,219 @@ void model_gpu_fallback() {
   check(rhi::gpu_wait_counts(WaitApi::Metal, false) && rhi::gpu_wait_counts(WaitApi::Vulkan, false) &&
             rhi::gpu_wait_counts(WaitApi::Direct3D12, false) && !rhi::gpu_wait_counts(WaitApi::OpenGL, false) &&
             !rhi::gpu_wait_counts(WaitApi::Direct3D11, false) && !rhi::gpu_wait_counts(WaitApi::Null, false) && fake,
-        "7c: the fallback can act on Metal, Vulkan and Direct3D 12, whose offscreen frames wait for the GPU, not on "
-        "OpenGL, Direct3D 11 or Null; with a test's fake times on all of them");
+        "7c: the paint's wait is the GPU's work on Metal, Vulkan and Direct3D 12, whose offscreen frames wait for "
+        "the GPU, not on OpenGL, Direct3D 11 or Null; with a test's fake times on all of them");
+}
+
+/* The drag rule on QRhi OpenGL and Direct3D 11 (GpuMeasure::Present): which
+   APIs measure what, the mark from the screen's refresh rate, a frame's
+   input (gpu_input()), and the rule's steps with that input. A fast frame
+   whose present waits for a 60 Hz refresh, one of about 40 Hz, one whose
+   CPU part fills the frame and one whose CPU part made its present wait for
+   a later refresh (the least wait) are not GPU-slow; llvmpipe-like times
+   step the map two levels and stop under the mark; where every frame waits
+   for whole refreshes, a step that stays at two refreshes stops the zoom (a
+   limit of the rule); the frames after a step, a change of zoom or a
+   skipped frame are passed over (the lag). */
+void model_present_rule() {
+  using rhi::GpuMeasure;
+  using rhi::WaitApi;
+  bool measures = true;
+  for (WaitApi api : {WaitApi::Null, WaitApi::OpenGL, WaitApi::Direct3D11, WaitApi::Direct3D12, WaitApi::Metal,
+                      WaitApi::Vulkan})
+    measures = measures && rhi::gpu_measure(api, true, false) == GpuMeasure::Wait &&
+               rhi::gpu_measure(api, false, true) == GpuMeasure::Present &&
+               rhi::gpu_measure(api, true, true) == GpuMeasure::Present;
+  measures = measures && rhi::gpu_measure(WaitApi::Metal, false, false) == GpuMeasure::Wait &&
+             rhi::gpu_measure(WaitApi::Vulkan, false, false) == GpuMeasure::Wait &&
+             rhi::gpu_measure(WaitApi::Direct3D12, false, false) == GpuMeasure::Wait &&
+             rhi::gpu_measure(WaitApi::OpenGL, false, false) == GpuMeasure::Present &&
+             rhi::gpu_measure(WaitApi::Direct3D11, false, false) == GpuMeasure::Present &&
+             rhi::gpu_measure(WaitApi::Null, false, false) == GpuMeasure::None;
+  check(measures, "drag rule: Metal, Vulkan and Direct3D 12 measure the paint's wait, OpenGL and Direct3D 11 the "
+                  "present, Null nothing; fake times measure the paint's wait on every API, the tests' switch the "
+                  "present");
+
+  const double m60 = rhi::present_mark_ms(60.0);
+  const std::vector<std::pair<double, double>> marks = {
+      {60.0, 25.0}, {120.0, 1000.0 / 60.0 + 500.0 / 120.0}, {144.0, 1000.0 / 60.0 + 500.0 / 144.0},
+      {30.0, 50.0}, {240.0, 18.75},                         {10.0, 150.0},
+      {1000.0, 1000.0 / 60.0 + 0.5}};
+  bool valued = true;
+  std::string values;
+  for (const std::pair<double, double> &m : marks) {
+    valued = valued && std::fabs(rhi::present_mark_ms(m.first) - m.second) < 1.0e-9;
+    values += (values.empty() ? "" : ", ") + text("%.0f", m.first) + " Hz " + text("%.3f", rhi::present_mark_ms(m.first));
+  }
+  for (double hz : {0.0, -60.0, 9.99, 1000.5, std::numeric_limits<double>::quiet_NaN(),
+                    std::numeric_limits<double>::infinity()})
+    valued = valued && rhi::present_mark_ms(hz) == m60;
+  check(valued, "drag rule: the present's mark is the longer of a frame of 60 Hz and the refresh period, plus half "
+                "a period (" + values + " ms), and 60 Hz's for a rate outside 10 to 1000 Hz, none or NaN");
+
+  /* the rule's input: the paint's wait, 7c's mark and least wait and no
+     lag where the paint waits; the time after render(), the present's mark
+     and least wait and kGpuPresentLag where the present is measured; a fake
+     wait in place of the measured one, also inside the total, a fake total
+     in place of the total */
+  const auto same = [](const rhi::GpuInput &in, double wait, double total, double mark, double least, int lag) {
+    return std::fabs(in.wait_ms - wait) < 1.0e-9 && std::fabs(in.total_ms - total) < 1.0e-9 &&
+           std::fabs(in.mark_ms - mark) < 1.0e-9 && std::fabs(in.least_wait_ms - least) < 1.0e-9 && in.lag == lag;
+  };
+  const double m120 = rhi::present_mark_ms(120.0);
+  const double p30 = 1000.0 / 30.0;
+  const bool inputs =
+      same(rhi::gpu_input(GpuMeasure::Wait, 10.0, 12.0, 20.0, -1.0, -1.0, 120.0), 10.0, 20.0, rhi::kGpuMarkMs,
+           rhi::kGpuMinimumMs, 0) &&
+      same(rhi::gpu_input(GpuMeasure::Present, 10.0, 12.0, 20.0, -1.0, -1.0, 120.0), 12.0, 20.0, m120,
+           rhi::kDragFrameMs, rhi::kGpuPresentLag) &&
+      same(rhi::gpu_input(GpuMeasure::Present, 10.0, 12.0, 20.0, -1.0, -1.0, 30.0), 12.0, 20.0, 50.0, p30,
+           rhi::kGpuPresentLag) &&
+      same(rhi::gpu_input(GpuMeasure::Present, 10.0, 12.0, 20.0, -1.0, -1.0, 0.0), 12.0, 20.0, m60,
+           rhi::kDragFrameMs, rhi::kGpuPresentLag) &&
+      same(rhi::gpu_input(GpuMeasure::Present, 10.0, 12.0, 20.0, 30.0, -1.0, 60.0), 30.0, 38.0, m60,
+           rhi::kDragFrameMs, rhi::kGpuPresentLag) &&
+      same(rhi::gpu_input(GpuMeasure::Wait, 10.0, 12.0, 20.0, 30.0, -1.0, 60.0), 30.0, 40.0, rhi::kGpuMarkMs,
+           rhi::kGpuMinimumMs, 0) &&
+      same(rhi::gpu_input(GpuMeasure::Present, 10.0, 12.0, 20.0, -1.0, 50.0, 60.0), 12.0, 50.0, m60,
+           rhi::kDragFrameMs, rhi::kGpuPresentLag) &&
+      same(rhi::gpu_input(GpuMeasure::Wait, 10.0, 12.0, 20.0, 30.0, 50.0, 60.0), 30.0, 50.0, rhi::kGpuMarkMs,
+           rhi::kGpuMinimumMs, 0);
+  check(inputs, "drag rule: a frame's input (paint's wait 10 ms, 12 ms after render(), total 20 ms) is the paint's "
+                "wait, 7c's mark and least wait and no lag where the paint waits, the 12 ms, the present's mark, "
+                "the longer of a frame of 60 Hz and the refresh period as least wait (16.7 ms at 120 Hz and "
+                "offscreen, 33.3 ms at 30 Hz) and a lag of " + std::to_string(rhi::kGpuPresentLag) +
+                " frames where the present is measured; a fake wait (30 ms) replaces the measured one inside the "
+                "total too (38 and 40 ms), a fake total (50 ms) the total");
+
+  /* a frame of the present's input at a refresh rate */
+  const auto present = [](double wait, double total, double hz) {
+    return rhi::gpu_input(GpuMeasure::Present, 0.0, wait, total, -1.0, -1.0, hz);
+  };
+  /* a frame that waits for whole refreshes (its CPU part 0.5 ms): the most
+     periods that still make 60 Hz (at least one) are never slow, two more
+     always are, one more is except where the 60 Hz frame ends past half a
+     period (100 and 165 Hz) */
+  bool whole = true;
+  std::string misses;
+  for (double hz : {30.0, 60.0, 75.0, 100.0, 120.0, 144.0, 165.0, 240.0}) {
+    const double period = 1000.0 / hz;
+    const int most = std::max(1, static_cast<int>(std::floor(rhi::kDragFrameMs / period + 1.0e-9)));
+    const auto slow = [&](int periods) {
+      return rhi::GpuFallback::slow(present(periods * period - 0.5, periods * period, hz));
+    };
+    whole = whole && !slow(most) && slow(most + 2);
+    if (!slow(most + 1))
+      misses += (misses.empty() ? "" : " ") + text("%.0f", hz);
+  }
+  check(whole && misses == "100 165",
+        "drag rule: a frame of whole refreshes is GPU-slow past the most that make 60 Hz by two; by one too, "
+        "except at " + misses + " Hz");
+
+  using rhi::GpuFallback;
+  const bool fast = !GpuFallback::slow(present(15.6, 16.7, 60.0)) && GpuFallback::slow(15.6, 16.7);
+  const bool forty = !GpuFallback::slow(present(23.0, 24.0, 60.0));
+  const bool two = GpuFallback::slow(present(32.3, 33.3, 60.0));
+  const bool cpu = !GpuFallback::slow(present(10.0, 40.0, 60.0)) && !GpuFallback::slow(present(3.9, 26.0, 60.0));
+  check(fast && forty && two && cpu,
+        "drag rule at 60 Hz (mark " + text("%.1f", m60) + " ms): a fast frame whose present waits for the refresh "
+        "(16.7 ms, 15.6 after render()) is not GPU-slow, though it would be by 7c's mark (" +
+        text("%.2f", rhi::kGpuMarkMs) + " ms); nor one of 24 ms, nor one whose CPU part fills the frame (40 ms "
+        "with 10 after render(); 26 ms with 3.9); one of two refreshes (33.3 ms) is");
+  /* the least wait: a frame whose CPU part (20 ms at 60 Hz, 18 ms at
+     120 Hz) made its present wait for the next refresh past the mark */
+  const bool least = !GpuFallback::slow(present(40.0 / 3.0, 100.0 / 3.0, 60.0)) &&
+                     GpuFallback::slow(40.0 / 3.0, 100.0 / 3.0, m60) && !GpuFallback::slow(present(7.0, 25.0, 120.0)) &&
+                     GpuFallback::slow(present(23.0, 25.0, 120.0)) && !GpuFallback::slow(present(16.0, 25.0, 120.0)) &&
+                     GpuFallback::slow(present(16.7, 25.0, 120.0));
+  check(least, "drag rule, the least wait: a frame of 33.3 ms at 60 Hz whose CPU part (20 ms) made its present "
+               "wait 13.3 ms for the second refresh is not GPU-slow (it would be with 7c's least wait, " +
+               text("%.0f", rhi::kGpuMinimumMs) + " ms); at 120 Hz (mark " + text("%.2f", m120) + " ms) a frame of "
+               "25 ms is with 23 or 16.7 ms after render(), not with 16 or 7");
+
+  /* llvmpipe-like: 8d's 338 ms at stride 1 and 20.7 ms at stride 4, an
+     assumed 85 ms at stride 2; each new level's first two frames are passed
+     over (the lag) */
+  GpuFallback soft(rhi::kLevels - 1);
+  for (const std::pair<int, double> &f : std::vector<std::pair<int, double>>{{0, 338.2},
+                                                                             {0, 338.2},
+                                                                             {1, 85.0},
+                                                                             {1, 85.0},
+                                                                             {1, 85.0},
+                                                                             {1, 85.0},
+                                                                             {2, 20.6},
+                                                                             {2, 20.6},
+                                                                             {2, 20.6}})
+    soft.frame(f.first, present(f.second, f.second + 0.1, 60.0));
+  /* every frame waits for whole refreshes: 3, then 2 and 2 */
+  GpuFallback vsync(rhi::kLevels - 1);
+  for (const std::pair<int, double> &f :
+       std::vector<std::pair<int, double>>{{0, 50.0},
+                                           {0, 50.0},
+                                           {1, 1000.0 / 30.0},
+                                           {1, 1000.0 / 30.0},
+                                           {1, 1000.0 / 30.0},
+                                           {1, 1000.0 / 30.0},
+                                           {2, 1000.0 / 30.0},
+                                           {2, 1000.0 / 30.0},
+                                           {2, 1000.0 / 30.0},
+                                           {2, 1000.0 / 30.0}})
+    vsync.frame(f.first, present(f.second - 1.0, f.second, 60.0));
+  check(soft.marks() == 3u && soft.level() == 2 && !soft.stuck() && vsync.marks() == 3u && vsync.level() == 2 &&
+            vsync.stuck(),
+        "drag rule: llvmpipe-like frames (338.3, 85.1, 20.7 ms at levels 0, 1, 2) mark levels 0 and 1 (marks " +
+            std::to_string(soft.marks()) + ") and stay at level " + std::to_string(soft.level()) +
+            " under the mark; frames of whole refreshes (50, 33.3, 33.3 ms) mark levels 0 and 1 (" +
+            std::to_string(vsync.marks()) + "), and level 2, still two refreshes, cuts no wait and stops the zoom "
+            "at level " + std::to_string(vsync.level()));
+
+  /* the lag: after a step from level 0 (338 ms) the first two frames at
+     level 1 still hold level 0's work (338, 300 ms); passed over, they
+     judge nothing, and level 1 (85 ms) is marked; without a lag the first
+     of them stops the zoom at level 1 */
+  const auto lagged = [&](int lag) {
+    GpuFallback rule(rhi::kLevels - 1);
+    for (const std::pair<int, double> &f : std::vector<std::pair<int, double>>{
+             {0, 338.0}, {0, 338.0}, {1, 338.0}, {1, 300.0}, {1, 85.0}, {1, 85.0}}) {
+      rhi::GpuInput in = present(f.second, f.second + 0.1, 60.0);
+      in.lag = lag;
+      rule.frame(f.first, in);
+    }
+    return rule;
+  };
+  const GpuFallback with_lag = lagged(rhi::kGpuPresentLag);
+  const GpuFallback without_lag = lagged(0);
+  /* a zoom's change and a skipped frame: the next two frames are passed
+     over, neither counting nor resetting the count */
+  GpuFallback zoomed(rhi::kLevels - 1);
+  const rhi::GpuInput slow_frame = present(40.0, 40.1, 60.0);
+  zoomed.frame(0, slow_frame);
+  zoomed.frame(0, slow_frame);
+  unsigned zoom_marks[2] = {0, 0};
+  for (int f = 0; f < 4; f++) {
+    zoomed.frame(1, slow_frame, false, 1);
+    if (f == 2)
+      zoom_marks[0] = zoomed.marks(1);
+  }
+  zoom_marks[1] = zoomed.marks(1);
+  GpuFallback skipping(rhi::kLevels - 1);
+  skipping.frame(0, slow_frame);
+  skipping.frame(0, slow_frame, true);
+  skipping.frame(0, slow_frame);
+  skipping.frame(0, slow_frame);
+  const unsigned skip_marks = skipping.marks();
+  skipping.frame(0, slow_frame);
+  check(with_lag.marks() == 3u && !with_lag.stuck() && without_lag.marks() == 1u && without_lag.stuck() &&
+            zoomed.marks(0) == 1u && zoom_marks[0] == 0u && zoom_marks[1] == 2u && skip_marks == 0u &&
+            skipping.marks() == 1u,
+        "drag rule, the lag (" + std::to_string(rhi::kGpuPresentLag) + " frames): a step whose first two frames "
+            "still hold the coarser level's work (338, 300 ms after 338) marks level 1 next (marks " +
+            std::to_string(with_lag.marks()) + "), where without the lag it stops at level 1 (marks " +
+            std::to_string(without_lag.marks()) + ", stuck " + (without_lag.stuck() ? "yes" : "no") +
+            "); after a change of zoom the third slow frame marks nothing (" + std::to_string(zoom_marks[0]) +
+            "), the fourth marks the level (" + std::to_string(zoom_marks[1]) + "); after a skipped frame two "
+            "slow frames are passed over (marks " + std::to_string(skip_marks) + ") and the next completes the "
+            "count begun before the skip (" + std::to_string(skipping.marks()) + ")");
 }
 
 /* 7d1 (7d-14): how the soundings' position and colour chunks are made, per
@@ -7745,6 +7972,44 @@ void model_profile_files() {
   mb3dsoundings_end(0, &error);
 }
 
+/* A map opened in the slot of a closed one has no profile: mbview_destroy()
+   frees the profile's points and clears their count. The first map gets its
+   profile as in the programs, from a left drag in the move mode through the
+   core's input, released away from the press. The second map's profile
+   window is shown before any pick; with the first map's count left, drawing
+   it would read the points through a null pointer, which ends the test. */
+void null_profile_slot() {
+  Grid grid;
+  size_t first = MBV_NO_WINDOW;
+  check(open_grid(grid, nullptr, &first), "Null: a map to pick a profile in");
+  const mbvq::RenderOptions options;
+  {
+    /* a frame gives the core the size and the camera of the picks */
+    mbvq::OffscreenRenderer map(mbvq::OffscreenRenderer::Api::Null);
+    map.render_map(first, 640, 480, options, nullptr);
+  }
+  core_drag(first, MBV_MOUSE_MOVE, 1, 8, 10);
+  const struct mbv_input_event release = {MBV_INPUT_RELEASE, 1, 200, 280, 0};
+  mbview_input(first, &release);
+  const bool two_point = data_of(first)->pick_type == MBV_PICK_TWOPOINT;
+  const int picked = data_of(first)->profile.npoints;
+  close_instance(first);
+
+  size_t second = MBV_NO_WINDOW;
+  const bool opened = open_grid(grid, nullptr, &second);
+  const struct mbview_struct *data = data_of(second);
+  check(two_point && picked > 2 && opened && second == first && data->profile.npoints == 0 &&
+            data->profile.points == nullptr,
+        "Null: a map opened in the slot of a closed one, whose two-point pick had a profile of " +
+            std::to_string(picked) + " points, has no profile (" + std::to_string(data->profile.npoints) + " points)");
+  mbvq_c_profile_show(second, true);
+  mbvq::OffscreenRenderer profile(mbvq::OffscreenRenderer::Api::Null);
+  const bool drawn = profile.render_profile(second, 600, 200, options, nullptr);
+  check(drawn && !profile.stats().failed, "Null: its profile window, shown before any pick, draws");
+  mbvq_c_profile_show(second, false);
+  close_instance(second);
+}
+
 /* 7a: each renderer times its create() into RenderStats::create_ms: -1
    before a renderer was made, set after the first frame of the map, profile
    and soundings renderers, and again by a renderer made anew after
@@ -7758,9 +8023,6 @@ void null_create_time() {
   Grid grid;
   size_t instance = MBV_NO_WINDOW;
   check(open_grid(grid, nullptr, &instance), "7a Null: a map for the renderers' create() times");
-  /* the map's slot may have held a profile: mbview_destroy frees its points
-     but leaves their count, so the picks go first, which clears it */
-  mbview_clearpicks(instance);
   mbvq_c_profile_show(instance, true);
   make_sdg(40, 25, 7);
   open_sdg();
@@ -9076,14 +9338,11 @@ int test_model() {
           std::string("the APIs possible on this platform (Metal ") + (apple ? "yes" : "no") + ", Direct3D " +
               (windows ? "yes" : "no") + ", Vulkan " + (vulkan ? "yes" : "no") + ")");
 
-    /* The default of this build and platform: QRhi with the platform's API
-       on Apple; elsewhere the legacy OpenGL backend where it is built, else
-       QRhi. The legacy OpenGL backend only where MBVQ_HAVE_GL is defined. */
-#if defined(__APPLE__) || !defined(MBVQ_HAVE_GL)
+    /* The default of this build on every platform: QRhi with the
+       platform's API, which the programs confirm at the start
+       (check_renderer()); this test is built only with QRhi. The legacy
+       OpenGL backend is built only where MBVQ_HAVE_GL is defined. */
     const Backend expected = Backend::Rhi;
-#else
-    const Backend expected = Backend::LegacyGL;
-#endif
 #ifdef MBVQ_HAVE_GL
     const bool legacy = true;
 #else
@@ -9686,6 +9945,8 @@ int test_model() {
   /* 7c: the rule of the GPU-time fallback and the map's stride loop with
      its marks */
   model_gpu_fallback();
+  /* the drag rule: the fallback's measure and mark on OpenGL and Direct3D 11 */
+  model_present_rule();
   model_gpu_marks();
   /* 7d1: how the soundings' position and colour chunks are made (7d-14) */
   model_chunk_use();
@@ -9707,6 +9968,227 @@ class PaintCount : public QObject {
     return QObject::eventFilter(object, event);
   }
 };
+
+/* 8c: the message boxes shown among the top-level widgets (a closed box
+   waits hidden for its deferred deletion) */
+std::vector<QMessageBox *> shown_message_boxes() {
+  std::vector<QMessageBox *> boxes;
+  for (QWidget *widget : QApplication::topLevelWidgets()) {
+    auto *box = qobject_cast<QMessageBox *>(widget);
+    if (box != nullptr && box->isVisible())
+      boxes.push_back(box);
+  }
+  return boxes;
+}
+
+/* 8c: the programs' message on renderFailed (mbvq::set_failure_parent), with
+   standalone map views of instances without a map, which fail at every paint
+   on the offscreen platform: a parent deleted while set claims nothing; a
+   parent cleared again, or cleared or deleted (with the view) before the
+   queued call, gives no box; with a parent, the first view that fails in its
+   paint opens one box after it, without an event loop of its own, a
+   non-modal warning with a message box's window flags and one Close button
+   over the parent whose text names the program, the view's API (not the
+   platform's) and what this build can draw with instead; a second failing
+   view opens none, nor does a failure after the box was closed, with the
+   parent still set or with another one. The box is closed (and so deleted),
+   the parent cleared, the views and the parents deleted. */
+void widgets_failure_message() {
+  /* a parent deleted while it is set: nothing to claim (the parent is held
+     weakly) */
+  {
+    auto *gone = new QWidget;
+    mbvq::set_failure_parent(gone);
+    delete gone;
+    const bool claimed = mbvq::claim_failure_message();
+    check(!claimed, std::string("8c: a failure parent deleted while set: nothing to claim (claimed: ") +
+                        (claimed ? "yes" : "no") + ")");
+    mbvq::set_failure_parent(nullptr);
+  }
+
+  /* a parent set, then cleared with nullptr: the view claims no message */
+  {
+    auto *parent = new QWidget;
+    QWidget *hidden = mbvq::rhi_backend::create_map_view(MBVQ_MAX_WINDOWS - 1, nullptr);
+    mbvq::set_failure_parent(parent);
+    mbvq::set_failure_parent(nullptr);
+    emit static_cast<QRhiWidget *>(hidden)->renderFailed();
+    spin(50);
+    check(shown_message_boxes().empty(), "8c: set_failure_parent(nullptr) clears the parent: no message box");
+    delete hidden;
+    delete parent;
+  }
+
+  /* the call is queued at the emit (renderFailed comes inside a paint, where
+     no box may open); the view and the parent go before it runs (the call
+     captures no view) */
+  {
+    auto *parent = new QWidget;
+    QWidget *hidden = mbvq::rhi_backend::create_map_view(MBVQ_MAX_WINDOWS - 1, nullptr);
+    mbvq::set_failure_parent(parent);
+    emit static_cast<QRhiWidget *>(hidden)->renderFailed();
+    const size_t at_emit = shown_message_boxes().size();
+    const bool label = mbvq::view_state(hidden).failure_shown;
+    delete hidden;
+    delete parent;
+    spin(50);
+    check(at_emit == 0, "8c: the message is queued: no box yet when renderFailed returns (" +
+                            std::to_string(at_emit) + " shown)");
+    check(shown_message_boxes().empty() && label,
+          "8c: a failure parent deleted before the queued call: no message box");
+  }
+
+  /* a parent cleared between the claim and the queued call: the call reads
+     the parent when it runs, so no box */
+  {
+    auto *cleared = new QWidget;
+    QWidget *hidden = mbvq::rhi_backend::create_map_view(MBVQ_MAX_WINDOWS - 1, nullptr);
+    mbvq::set_failure_parent(cleared);
+    emit static_cast<QRhiWidget *>(hidden)->renderFailed();
+    mbvq::set_failure_parent(nullptr);
+    spin(50);
+    const size_t shown = shown_message_boxes().size();
+    check(shown == 0, "8c: a failure parent cleared before the queued call: no message box (" +
+                          std::to_string(shown) + " shown)");
+    delete hidden;
+    delete cleared;
+  }
+
+  /* a parent, and a view shown that fails in its paint, with an API other
+     than the platform's, set before show() (the view sets its API only when
+     it is made): the text must name the view's API */
+  auto *parent = new QWidget;
+  parent->resize(240, 120);
+  parent->show();
+  mbvq::set_failure_parent(parent);
+  QWidget *first = mbvq::rhi_backend::create_map_view(MBVQ_MAX_WINDOWS - 1, nullptr);
+  static_cast<QRhiWidget *>(first)->setApi(QRhiWidget::Api::Direct3D12);
+  first->resize(200, 150);
+  /* a box with an event loop of its own (exec()) would hold the queued call:
+     a timer closes such a modal box, so that the check below names it rather
+     than the watchdog */
+  bool blocked = false;
+  QTimer unblock;
+  unblock.setSingleShot(true);
+  QObject::connect(&unblock, &QTimer::timeout, [&blocked] {
+    for (QWidget *widget : QApplication::topLevelWidgets()) {
+      auto *modal_box = qobject_cast<QMessageBox *>(widget);
+      if (modal_box != nullptr && modal_box->isVisible() && modal_box->isModal()) {
+        blocked = true;
+        modal_box->done(QMessageBox::Close);
+      }
+    }
+  });
+  unblock.start(1500);
+  first->show();
+  QElapsedTimer timer;
+  timer.start();
+  while (shown_message_boxes().empty() && timer.elapsed() < 3000)
+    spin(20);
+  spin(50);
+  unblock.stop();
+  check(!blocked, std::string("8c: the message box does not hold the program in an event loop of its own (closed by "
+                              "the test's timer: ") + (blocked ? "yes" : "no") + ")");
+  const std::vector<QMessageBox *> boxes = shown_message_boxes();
+  QMessageBox *box = boxes.size() == 1 ? boxes[0] : nullptr;
+  check(box != nullptr && mbvq::view_state(first).failure_shown,
+        "8c: with a failure parent, a view that fails in its paint opens one message box after it (" +
+            std::to_string(boxes.size()) + " shown)");
+#ifdef MBVQ_HAVE_GL
+  const QString advice = QStringLiteral("Quit and start the program again with --renderer=legacy-gl to draw the "
+                                        "views with OpenGL.");
+#else
+  const QString advice = QStringLiteral("This build has no legacy OpenGL drawing (it needs -DbuildQt6LegacyGL=ON).");
+#endif
+  const QString program = QCoreApplication::applicationName();
+  const QString expected = program + QStringLiteral(": the views could not be drawn with QRhi (") +
+                           QString::fromLatin1(mbvq::rhi_api_name(mbvq::RhiApi::Direct3D12)) + QStringLiteral("). ") +
+                           advice;
+  const QString text = box != nullptr ? box->text() : QString();
+  check(text == expected,
+        "8c: the message names the program, the API and what this build can draw with instead (" +
+            text.toStdString() + ")");
+  /* a box shown before setModal(false) still blocks the other windows, with
+     the property NonModal: Qt's active modal widget shows it */
+  const QWidget *modal = QApplication::activeModalWidget();
+  check(box != nullptr && box->windowModality() == Qt::NonModal && !box->isModal() && modal == nullptr,
+        "8c: the message box is not modal (windowModality " +
+            std::to_string(box != nullptr ? static_cast<int>(box->windowModality()) : -1) + ", modal widget " +
+            (modal == nullptr ? "none" : modal == box ? "the box" : "another") + ")");
+  /* setModal(false), not setWindowModality(), which resets a QMessageBox's
+     window flags to those of a plain dialog: the box has the flags of a box
+     made the same way, the fixed-size frame (Windows) among them */
+  const Qt::WindowFlags message_flags =
+      QMessageBox(QMessageBox::Warning, QString(), QString(), QMessageBox::Close, parent).windowFlags();
+  const std::string flags =
+      box != nullptr ? "0x" + QString::number(box->windowFlags().toInt(), 16).toStdString() : std::string("none");
+  check(box != nullptr && box->windowFlags() == message_flags &&
+            box->windowFlags().testFlag(Qt::MSWindowsFixedSizeDialogHint),
+        "8c: the message box keeps a message box's window flags, with the fixed-size frame on Windows (flags " +
+            flags + ", a new box's 0x" + QString::number(message_flags.toInt(), 16).toStdString() + ")");
+  const QString title = box != nullptr ? box->windowTitle() : QString();
+  /* standardButtons() does not show a button added with addButton():
+     buttons() counts them all */
+  check(box != nullptr && box->icon() == QMessageBox::Warning &&
+            box->standardButtons() == QMessageBox::StandardButtons(QMessageBox::Close) &&
+            box->buttons().size() == 1 && box->textFormat() == Qt::PlainText &&
+            box->testAttribute(Qt::WA_DeleteOnClose) && box->parentWidget() == parent,
+        "8c: the message box is a warning with one Close button, in plain text, over the parent, and deleted when "
+        "closed (icon " + std::to_string(box != nullptr ? static_cast<int>(box->icon()) : -1) + ", buttons " +
+            std::to_string(box != nullptr ? static_cast<int>(box->standardButtons()) : -1) + " (" +
+            std::to_string(box != nullptr ? static_cast<int>(box->buttons().size()) : -1) + " in all), parent " +
+            (box != nullptr && box->parentWidget() == parent ? "yes" : "no") + ")");
+  /* QMessageBox drops the title on macOS, which shows none */
+#if defined(__APPLE__)
+  const QString expected_title;
+#else
+  const QString expected_title = program;
+#endif
+  check(box != nullptr && title == expected_title,
+        "8c: the message box's title is the program's name, except on macOS (" + title.toStdString() + ")");
+
+  /* a second view that fails in its paint, and the first one's failure
+     again */
+  QWidget *second = mbvq::rhi_backend::create_map_view(MBVQ_MAX_WINDOWS - 2, nullptr);
+  second->resize(200, 150);
+  second->show();
+  timer.restart();
+  while (!mbvq::view_state(second).failure_shown && timer.elapsed() < 3000)
+    spin(20);
+  emit static_cast<QRhiWidget *>(first)->renderFailed();
+  spin(50);
+  const size_t after = shown_message_boxes().size();
+  check(mbvq::view_state(second).failure_shown && after == 1,
+        "8c: a second failing view opens none: one message box per process (" + std::to_string(after) + " shown)");
+
+  /* closed, the box goes, and a later failure opens none, with the parent
+     still set or with another one (a program's window made again): once per
+     process; then no parent, as before */
+  const QPointer<QMessageBox> closed = box;
+  if (box != nullptr)
+    box->close();
+  spin(20);
+  const bool deleted = box != nullptr && closed.isNull();
+  emit static_cast<QRhiWidget *>(second)->renderFailed();
+  spin(50);
+  const size_t later = shown_message_boxes().size();
+  check(later == 0, "8c: after the box was closed, a later failing view opens none: one message per process (" +
+                        std::to_string(later) + " shown)");
+  auto *other = new QWidget;
+  mbvq::set_failure_parent(other);
+  emit static_cast<QRhiWidget *>(second)->renderFailed();
+  spin(50);
+  const size_t again = shown_message_boxes().size();
+  check(again == 0, "8c: another failure parent after the message opens none: one message per process (" +
+                        std::to_string(again) + " shown)");
+  mbvq::set_failure_parent(nullptr);
+  delete other;
+  delete second;
+  delete first;
+  delete parent;
+  spin(20);
+  check(deleted && shown_message_boxes().empty(), "8c: the message box closed is deleted, and none is left");
+}
 
 int test_widgets() {
   /* the checks need a platform where no QRhi can be made */
@@ -9758,6 +10240,10 @@ int test_widgets() {
                       QString::fromLatin1(mbvq::rhi_api_name(mbvq::RhiApi::Default)) + QLatin1Char(')') + advice,
           "the label says what this build can draw with instead (" + text.toStdString() + ")");
   }
+  /* 8c: without a failure parent (hosts and tests) no message box, also
+     once a queued call would have run */
+  spin(50);
+  check(shown_message_boxes().empty(), "8c: without a failure parent a failing view opens no message box");
   size_t second = MBV_NO_WINDOW;
   check(open_grid(grid, nullptr, &second), "a second map under QRhi");
   QWidget *view2 = mbvq::map_view(second);
@@ -10210,6 +10696,10 @@ int test_widgets() {
     delete b;
     delete a;
   }
+
+  /* 8c: the programs' message, last: a box shown may change the active
+     window, which the checks above do not expect */
+  widgets_failure_message();
   return result();
 }
 
@@ -11050,6 +11540,82 @@ void null_gpu_fallback() {
                   ", since on Null the fallback acts only with fake times, checked in each frame (gpu_rule " +
                   list(rules) + "), and the press's mark holds for the frame after it");
   }
+
+  /* The drag rule: the tests' switch (RenderOptions::gpu_present) judges a
+     frame as on OpenGL and Direct3D 11. An offscreen frame has no screen,
+     so its mark is the present's at 60 Hz, 25 ms (rule_mark_ms; 7c's 14.67
+     ms without the switch), its least wait a frame of 60 Hz (7c's 4 ms
+     without it), and the rule's wait runs from the end of its pass to its
+     end, which a fake wait replaces. In a press with the switch, fake
+     totals of 20 ms (wait 12 ms), GPU-slow by 7c's mark, mark nothing;
+     a press without it marks a level and stops (constant times, the gain
+     check); a third press with the switch and a wait of 24 x 0.8^level ms
+     six more than it in total steps while the total passes 25 ms, the first
+     two frames at each new level passed over (the lag); a fourth with a
+     wait of 13.3 ms and a total of 33.3 ms (a frame whose CPU part, 20 ms,
+     made its present wait for the second refresh) marks nothing, its wait
+     under the least. */
+  const std::vector<int> unmarked = {0, 0, 0, 0, 0, 0};
+  const std::vector<int> waited_step = {0, 0, 1, 1, 1, 1};
+  const std::vector<int> under_mark = {0, 0, 1, 1, 1, 1, 2, 2, 2};
+  for (const bool map : {true, false}) {
+    const std::string name = std::string("drag rule Null ") + (map ? "map" : "soundings");
+    mbvq::OffscreenRenderer renderer(mbvq::OffscreenRenderer::Api::Null);
+    mbvq::RenderOptions options = map ? map_options : soundings_options;
+    bool one = render(renderer, map, options);
+    const auto call = [&](bool press, bool present, double wait, double total) {
+      options.drag = press;
+      options.gpu_present = present;
+      options.gpu_wait_ms = wait;
+      options.gpu_total_ms = total;
+      one = render(renderer, map, options) && one && renderer.last_frames() == 1 && !renderer.stats().failed;
+      return renderer.stats();
+    };
+    /* the levels of a press's frames, and whether they are as expected */
+    const auto press = [&](bool present, const std::vector<int> &expected, double wait, double extra, double gain) {
+      std::vector<int> levels;
+      bool as_expected = true;
+      for (size_t f = 0; f < expected.size(); f++) {
+        const int level = expected[f];
+        const mbvq::RenderStats s = call(true, present, wait * std::pow(gain, level), wait * std::pow(gain, level) + extra);
+        levels.push_back(map ? s.stride : s.soundings_lod);
+        as_expected = as_expected && s.gpu_rule &&
+                      (map ? s.stride == rhi::level_stride(level) : s.soundings_lod == level);
+      }
+      call(false, present, -1.0, -1.0);
+      return std::make_pair(as_expected, list(levels));
+    };
+    const mbvq::RenderStats with_switch = call(true, true, 12.0, 20.0);
+    const mbvq::RenderStats total_only = call(true, true, -1.0, 20.0);
+    const mbvq::RenderStats without_switch = call(true, false, 12.0, 20.0);
+    call(false, false, -1.0, -1.0);
+    check(one && with_switch.gpu_rule && std::fabs(with_switch.rule_mark_ms - rhi::present_mark_ms(60.0)) < 1.0e-9 &&
+              with_switch.rule_least_wait_ms == rhi::kDragFrameMs && with_switch.rule_wait_ms == 12.0 &&
+              with_switch.rule_frame_ms == 20.0 && total_only.rule_wait_ms == total_only.wait_ms &&
+              total_only.rule_frame_ms == 20.0 && std::fabs(without_switch.rule_mark_ms - rhi::kGpuMarkMs) < 1.0e-9 &&
+              without_switch.rule_least_wait_ms == rhi::kGpuMinimumMs && without_switch.rule_wait_ms == 12.0,
+          name + ": with the switch a frame is judged by the present's mark and least wait at 60 Hz (" +
+              text("%.3f", with_switch.rule_mark_ms) + " and " + text("%.3f", with_switch.rule_least_wait_ms) +
+              " ms) with the fake wait and total (" + text("%.1f", with_switch.rule_wait_ms) + ", " +
+              text("%.1f", with_switch.rule_frame_ms) +
+              " ms); with a fake total alone its wait is the measured one from the end of its pass (" +
+              text("%.3f", total_only.rule_wait_ms) + " ms, the paint's " + text("%.3f", total_only.wait_ms) +
+              " ms: no submission); without the switch by 7c's mark and least wait (" +
+              text("%.3f", without_switch.rule_mark_ms) + " and " + text("%.1f", without_switch.rule_least_wait_ms) +
+              " ms)");
+    const std::pair<bool, std::string> quiet = press(true, unmarked, 12.0, 8.0, 1.0);
+    const std::pair<bool, std::string> waited = press(false, waited_step, 12.0, 8.0, 1.0);
+    const std::pair<bool, std::string> stepped = press(true, under_mark, 24.0, 6.0, 0.8);
+    const std::pair<bool, std::string> least = press(true, unmarked, 40.0 / 3.0, 20.0, 1.0);
+    check(one && quiet.first && waited.first && stepped.first && least.first,
+          name + ": a press with the switch and fake totals of 20 ms (wait 12 ms) draws " + quiet.second +
+              ", marking nothing; the same press without it " + waited.second +
+              " (7c: two GPU-slow frames, then the gain check); with the switch, a wait of 24 x 0.8^level ms and "
+              "a total 6 ms more " + stepped.second + ": two levels marked, each new level's first two frames "
+              "passed over, then under the mark; a wait of 13.3 ms in 33.3 ms " + least.second +
+              ": under the least wait");
+  }
+
   int error = MB_ERROR_NO_ERROR;
   mb3dsoundings_end(0, &error);
   close_instance(instance);
@@ -11213,6 +11779,41 @@ void null_gpu_zoom() {
         "mark its own stride, the step after them is judged and stops that zoom, so its later frames keep that "
         "stride, one past its own, and a stop at one zoom does not block the next (" + sweep_seen + ")");
   close_instance(instance);
+}
+
+/* grids of one column or one row, as mbeditviz makes them where its cell size
+   is larger than the area in that direction: a map of them draws, without a
+   triangle and with the whole grid in view. mbview_viewbounds() steps from the
+   first column and row to the last, here the same one, and must end */
+void null_thin_grids() {
+  for (const bool one_column : {true, false})
+    for (const bool mode3d : {false, true}) {
+      Grid grid;
+      grid.holes = false;
+      grid.mode3d = mode3d;
+      if (one_column) {
+        grid.columns = 1;
+        grid.xmax = grid.xmin;
+      }
+      else {
+        grid.rows = 1;
+        grid.ymax = grid.ymin;
+      }
+      const std::string what = std::string("a grid of one ") + (one_column ? "column" : "row") +
+                               (mode3d ? " in 3D" : " in 2D");
+      size_t instance = MBV_NO_WINDOW;
+      check(open_grid(grid, nullptr, &instance), what + " opens");
+      mbvq::OffscreenRenderer renderer(mbvq::OffscreenRenderer::Api::Null);
+      const bool drawn = renderer.render_map(instance, 320, 240, mbvq::RenderOptions(), nullptr);
+      const mbvq::RenderStats stats = renderer.stats();
+      const int *bounds = data_of(instance)->viewbounds;
+      check(drawn && !stats.failed && stats.fills > 0 && stats.triangles == 0 && bounds[0] == 0 &&
+                bounds[1] == grid.columns - 1 && bounds[2] == 0 && bounds[3] == grid.rows - 1,
+            what + " draws, with " + std::to_string(stats.triangles) + " triangles and columns " +
+                std::to_string(bounds[0]) + " to " + std::to_string(bounds[1]) + " and rows " +
+                std::to_string(bounds[2]) + " to " + std::to_string(bounds[3]) + " in view");
+      close_instance(instance);
+    }
 }
 
 /*--------------------------------------------------------------------*/
@@ -11393,6 +11994,8 @@ int test_render_null() {
   null_meshes();
   null_soundings();
   null_failures();
+  /* a map in the slot of a closed one that had a profile */
+  null_profile_slot();
   /* 7a: the renderers' create() times */
   null_create_time();
   /* 7b: the profile mode after fills that hide it, and the profile lines
@@ -11416,6 +12019,8 @@ int test_render_null() {
   null_splat_failures();
   splat_native_failures(mbvq::OffscreenRenderer::Api::Null, "Null");
   null_splat_gate();
+  /* grids of one column or one row */
+  null_thin_grids();
   return result();
 }
 
@@ -14607,8 +15212,9 @@ int npoints_of(const struct mbview_struct *data) { return data->profile.npoints;
    ratio, with the program's point size and splat mode (7d2); both Metal, so
    the same pixels (design 16), and both splatted or neither (the view's
    statistics of the grabbed frame against the offscreen renderer's).
-   Elsewhere skipped. The check is named by the sub-PR that asks for it (6d
-   unless given). */
+   Elsewhere skipped. Where the view shows its axes (--axes), which the
+   offscreen renderer does not draw, their corner (axes_rect()) is left out.
+   The check is named by the sub-PR that asks for it (6d unless given). */
 void same_as_offscreen(QRhiWidget *view, const QImage &picture, double ratio, const std::string &what,
                        const std::function<bool(mbvq::OffscreenRenderer &, const mbvq::RenderOptions &, QImage *)> &render,
                        const std::string &part = "6d") {
@@ -14625,11 +15231,18 @@ void same_as_offscreen(QRhiWidget *view, const QImage &picture, double ratio, co
   const bool view_splat = mbvq::view_stats(view).splat;
   const bool drawn = offscreen.valid() && render(offscreen, options, &c);
   const bool offscreen_splat = offscreen.stats().splat;
-  const int differ = drawn ? differing(picture, c) : -1;
+  int differ = drawn ? differing(picture, c) : -1;
+  const mbvq::AxesPainter *axes = mbvq::view_axes(view);
+  const bool corner = axes != nullptr && axes->shown();
+  if (corner && differ > 0) {
+    const QRect rect = mbvq::axes_rect(picture.size(), ratio);
+    differ -= differing(picture.copy(rect), c.copy(rect));
+  }
   check(drawn && differ == 0 && offscreen_splat == view_splat,
         part + ": " + what + " view's picture (grabFramebuffer, " + std::to_string(picture.width()) + " x " +
             std::to_string(picture.height()) + ") equals the offscreen renderer's at its size and ratio " +
-            text("%.2f", ratio) + " (" + std::to_string(differ) + " px differ; splat " +
+            text("%.2f", ratio) + (corner ? ", the axes' corner left out" : "") + " (" + std::to_string(differ) +
+            " px differ; splat " +
             std::to_string(view_splat ? 1 : 0) + " in the view, " + std::to_string(offscreen_splat ? 1 : 0) +
             " offscreen)");
 }
@@ -15513,8 +16126,11 @@ int test_display(bool mode3d, const char *grdfile, const char *save) {
            it) is above 0 and at most what is seen from outside; its total
            lies between that wait and the time from the paint's start to the
            submission seen here; it is measured once; and the fallback can
-           act on the APIs that wait for the GPU there (Metal, Vulkan and
-           Direct3D 12). */
+           act, with the paint's wait, 7c's mark and 7c's least wait on the
+           APIs that wait for the GPU there (Metal, Vulkan and Direct3D 12),
+           and on OpenGL and Direct3D 11 (the drag rule) with the time from
+           the end of render() to the submission and the mark and least wait
+           from the refresh rate of the view's screen. */
         quiet();
         const mbvq::RenderStats unpainted = mbvq::view_stats(sview);
         const size_t first_from = probe.frames.size();
@@ -15525,18 +16141,33 @@ int test_display(bool mode3d, const char *grdfile, const char *save) {
         const QRhiWidget::Api api = sview_rhi->api();
         const bool api_waits =
             api == QRhiWidget::Api::Metal || api == QRhiWidget::Api::Vulkan || api == QRhiWidget::Api::Direct3D12;
+        const double refresh_hz = sview->screen() != nullptr ? sview->screen()->refreshRate() : 0.0;
+        const rhi::GpuInput present_input =
+            rhi::gpu_input(rhi::GpuMeasure::Present, 0.0, 0.0, 0.0, -1.0, -1.0, refresh_hz);
+        const bool rule_input =
+            api_waits ? f.rule_wait_ms == f.wait_ms && std::fabs(f.rule_mark_ms - rhi::kGpuMarkMs) < 1.0e-9 &&
+                            f.rule_least_wait_ms == rhi::kGpuMinimumMs
+                      : f.rule_wait_ms >= first.painted - f.render_end_ms &&
+                            f.rule_wait_ms <= first.submitted - f.render_end_ms &&
+                            std::fabs(f.rule_mark_ms - rhi::present_mark_ms(refresh_hz)) < 1.0e-9 &&
+                            f.rule_least_wait_ms == present_input.least_wait_ms;
         check(repainted && f.frames > unpainted.frames && first.painted >= first.paint &&
                   f.render_begin_ms >= first.paint && f.wait_ms > 0.0 && f.wait_ms <= first.painted - f.render_end_ms &&
                   f.frame_ms >= f.wait_ms && f.frame_ms <= first.submitted - first.paint &&
-                  f.wait_frames == unpainted.wait_frames + 1 && f.gpu_rule == api_waits,
+                  f.wait_frames == unpainted.wait_frames + 1 && f.gpu_rule && rule_input &&
+                  f.rule_frame_ms == f.frame_ms,
               "7c: a paint of the 3D soundings view timed from outside: its render() began " +
                   text("%.3f", f.render_begin_ms - first.paint) + " ms after the paint; the wait " +
                   text("%.3f", f.wait_ms) + " ms, at most the " + text("%.3f", first.painted - f.render_end_ms) +
                   " ms from the end of render() to the end of the paint; the frame " + text("%.3f", f.frame_ms) +
                   " ms, at most the " + text("%.3f", first.submitted - first.paint) +
                   " ms to the submission; measured once (" + std::to_string(f.wait_frames - unpainted.wait_frames) +
-                  "); the fallback can act: " + (f.gpu_rule ? "yes" : "no") + " (" +
-                  mbvq::rhi_api_name(mbvq::rhi_api()) + ")");
+                  "); the fallback can act: " + (f.gpu_rule ? "yes" : "no") + ", with the wait " +
+                  text("%.3f", f.rule_wait_ms) + " ms, the mark " + text("%.3f", f.rule_mark_ms) +
+                  " ms and the least wait " + text("%.3f", f.rule_least_wait_ms) + " ms (" +
+                  (api_waits ? "the paint's wait, 7c's mark" : "to the submission, the present's mark at " +
+                                                                   text("%.0f", refresh_hz) + " Hz") +
+                  ", " + mbvq::rhi_api_name(mbvq::rhi_api()) + ")");
 
         /* 7d1: the view's position and colour chunks static with storage use
            where the backend can splat, on Metal always; on the other APIs an
@@ -16612,10 +17243,38 @@ int test_display(bool mode3d, const char *grdfile, const char *save) {
                           : std::string("the Metal device's allocations could not be read")));
   }
 
-  /* the failure label: shown on renderFailed, hidden again by a working initialize() */
+  /* the failure label: shown on renderFailed, hidden again by a working
+     initialize(); 8c: with a failure parent (the map's window here, the main
+     window in the programs) the first renderFailed of the process also
+     brings one message box over it, queued after the call, closed here */
+  QWidget *top = mbvq::window(instance);
+  mbvq::set_failure_parent(top);
   emit rhi_widget->renderFailed();
   const bool shown = mbvq::view_state(view).failure_shown;
-  QWidget *top = mbvq::window(instance);
+  timer.restart();
+  while (shown_message_boxes().empty() && timer.elapsed() < 5000)
+    spin(20);
+  {
+    const std::vector<QMessageBox *> boxes = shown_message_boxes();
+    QMessageBox *box = boxes.size() == 1 ? boxes[0] : nullptr;
+    /* information: whether the box's own window is exposed (a native alert
+       would have none) */
+    QWindow *handle = box != nullptr ? box->windowHandle() : nullptr;
+    timer.restart();
+    while (handle != nullptr && !handle->isExposed() && timer.elapsed() < 2000)
+      spin(20);
+    const char *window_state = handle == nullptr ? "none" : handle->isExposed() ? "exposed" : "not exposed";
+    /* not modal also for Qt (the active modal widget), as in --widgets */
+    const QWidget *modal = QApplication::activeModalWidget();
+    check(box != nullptr && box->parentWidget() == top && box->windowModality() == Qt::NonModal && modal == nullptr,
+          "8c: with a failure parent, renderFailed brings one non-modal message box over it (" +
+              std::to_string(boxes.size()) + " shown; modal widget " +
+              (modal == nullptr ? "none" : modal == box ? "the box" : "another") + "; its window " + window_state +
+              ", information)");
+    if (box != nullptr)
+      box->close();
+    mbvq::set_failure_parent(nullptr);
+  }
   top->resize(top->width() + 40, top->height() + 30);
   timer.restart();
   while (mbvq::view_state(view).failure_shown && timer.elapsed() < 5000)
@@ -17150,7 +17809,7 @@ void report_levels(const char *scenario, const FrameProbe &probe, const std::vec
 void report_frames(const char *scenario, const FrameProbe &probe, const std::vector<size_t> &indices, bool rhi) {
   std::vector<double> frame, by_rez[4], paint, paint_event, after_paint, render, fill, marks, prepare, gather, upload,
       record, gpu, before_render, after_render, beyond_gpu, nodes_k, prepare_ns, gather_ns, ring_mb, batch_mb, draws,
-      uniforms, runs, run_parts, run_mb, wait_ms;
+      uniforms, runs, run_parts, run_mb, wait_ms, rule_wait_ms, rule_mark_ms;
   for (size_t i : indices) {
     const BenchFrame &f = probe.frames[i];
     frame.push_back(f.submitted - f.paint);
@@ -17177,10 +17836,14 @@ void report_frames(const char *scenario, const FrameProbe &probe, const std::vec
     uniforms.push_back(f.stats.uniform_slots);
     runs.push_back(f.stats.runs);
     run_parts.push_back(f.stats.run_parts);
-    /* the paint's wait after render() that the GPU-time fallback reads, in
-       the frames it measured (7c) */
-    if (i > 0 && f.stats.wait_frames > probe.frames[i - 1].stats.wait_frames)
+    /* the paint's wait after render(), in the frames the GPU-time fallback
+       measured (7c), and the wait and mark it judged them by (the drag
+       rule: on OpenGL and Direct3D 11 the time to the submission) */
+    if (i > 0 && f.stats.wait_frames > probe.frames[i - 1].stats.wait_frames) {
       wait_ms.push_back(f.stats.wait_ms);
+      rule_wait_ms.push_back(f.stats.rule_wait_ms);
+      rule_mark_ms.push_back(f.stats.rule_mark_ms);
+    }
     /* the parts of the paint around render(), if render() ran in it */
     const double begun = bench_ms_of(f.stats.render_begin_ms);
     const double ended = bench_ms_of(f.stats.render_end_ms);
@@ -17263,6 +17926,8 @@ void report_frames(const char *scenario, const FrameProbe &probe, const std::vec
   report(scenario, "run_parts", run_parts);
   report(scenario, "run_mb", run_mb);
   report(scenario, "wait_ms", wait_ms);
+  report(scenario, "rule_wait_ms", rule_wait_ms);
+  report(scenario, "rule_mark_ms", rule_mark_ms);
   report_levels(scenario, probe, indices);
 }
 
@@ -17935,7 +18600,7 @@ int bench_soundings(int count, int steps, double point_size, int files, bool til
         footprint;
     /* the GPU-time fallback (7c): the wait and the total of each step's
        first frame, where that frame was measured, and the level it drew */
-    std::vector<double> wait_ms, frame_ms, level;
+    std::vector<double> wait_ms, frame_ms, level, rule_wait_ms, rule_mark_ms;
     /* the writes per stream too (7a): positions, colours, index lists,
        colours per pair; and the soundings' buffers made in the step, the
        four streams summed (7e1) */
@@ -18024,6 +18689,8 @@ int bench_soundings(int count, int steps, double point_size, int files, bool til
         if (after_first.wait_frames > before.wait_frames) {
           wait_ms.push_back(after_first.wait_ms);
           frame_ms.push_back(after_first.frame_ms);
+          rule_wait_ms.push_back(after_first.rule_wait_ms);
+          rule_mark_ms.push_back(after_first.rule_mark_ms);
         }
         level.push_back(after_first.soundings_lod);
         render.push_back(after_first.render_ms);
@@ -18083,6 +18750,8 @@ int bench_soundings(int count, int steps, double point_size, int files, bool til
         report(scenario.name, phase_names[p], step_phase[p]);
       report(scenario.name, "wait_ms", wait_ms);
       report(scenario.name, "frame_ms", frame_ms);
+      report(scenario.name, "rule_wait_ms", rule_wait_ms);
+      report(scenario.name, "rule_mark_ms", rule_mark_ms);
       report(scenario.name, "level", level);
       if (scenario.button != Qt::NoButton) {
         report(scenario.name, "release_lod",
@@ -18145,9 +18814,12 @@ int main(int argc, char **argv) {
   mbvq::Splat splat = mbvq::Splat::Auto;
   bool splat_given = false;
   int watchdog = 0;
+  bool axes = false;
   for (int i = quit || soundings_bench ? 3 : 2; i < argc; i++) {
     if (std::strcmp(argv[i], "--3d") == 0)
       mode3d = true;
+    else if (std::strcmp(argv[i], "--axes") == 0)
+      axes = true;
     else if (quit && std::strcmp(argv[i], "--maps-only") == 0)
       maps_only = true;
     else if (std::strcmp(argv[i], "--save") == 0 && i + 1 < argc)
@@ -18224,6 +18896,9 @@ int main(int argc, char **argv) {
     sounding_count = 0;
   const bool bench_mode = std::strcmp(mode, "--bench") == 0 || soundings_bench;
   const bool display = std::strcmp(mode, "--display") == 0 || quit || bench_mode;
+  /* the axes only in the modes with a window */
+  if (axes && !display)
+    arguments = false;
   const bool known = arguments &&
                      (std::strcmp(mode, "--model") == 0 || std::strcmp(mode, "--widgets") == 0 ||
                       std::strcmp(mode, "--render-null") == 0 || std::strcmp(mode, "--render-metal") == 0 ||
@@ -18236,7 +18911,7 @@ int main(int argc, char **argv) {
                          "[--point-size p] [--splat auto|off|on]] [grid] "
                          "| --bench [--3d] [--frames n] [--size WxH] [--nav list] [--gis N] [grid] "
                          "| --bench-soundings n [--frames n] [--point-size p] [--splat auto|off|on] [--files k] "
-                         "[--order pings|tiles]; every mode also [--watchdog s]\n");
+                         "[--order pings|tiles]; every mode also [--watchdog s], those with a window [--axes]\n");
     return 2;
   }
   /* the bench of the legacy OpenGL backend needs it: a build without it
@@ -18278,6 +18953,7 @@ int main(int argc, char **argv) {
   initial_backend = mbvq::backend();
   initial_api = mbvq::rhi_api();
   mbvq::set_backend(backend, api);
+  mbvq::set_axes_default(axes);
   /* the program's own arguments stay away from Qt, whose X11 platform would
      take the one after --display for the name of a display */
   int qt_argc = 1;

@@ -178,16 +178,16 @@ int GMT_mbroutetime(void *V_API, int mode, void *args) {
 				break;
 			case 'I':
 			case 'i':
-				sscanf(opt->arg, "%1023s", read_file);
+				snprintf(read_file, sizeof(read_file), "%s", opt->arg);
 				break;
 			case 'O':
 			case 'o':
-				sscanf(opt->arg, "%1023s", output_file);
+				snprintf(output_file, sizeof(output_file), "%s", opt->arg);
 				output_file_set = true;
 				break;
 			case 'R':
 			case 'r':
-				sscanf(opt->arg, "%1023s", route_file);
+				snprintf(route_file, sizeof(route_file), "%s", opt->arg);
 				break;
 			case 'U':
 			case 'u':

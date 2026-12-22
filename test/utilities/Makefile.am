@@ -5,6 +5,12 @@ TESTS =
 # if HAVE_PYTHON
 check_SCRIPTS =
 
+TESTS += em3002_backscatter_test.py
+check_SCRIPTS += em3002_backscatter_test.py
+
+TESTS += kmall_backscatter_test.py
+check_SCRIPTS += kmall_backscatter_test.py
+
 TESTS += mb7k2jstar_test.py
 check_SCRIPTS += mb7k2jstar_test.py
 
@@ -19,6 +25,12 @@ check_SCRIPTS += mbauvloglist_test.py
 
 TESTS += mbbackangle_test.py
 check_SCRIPTS += mbbackangle_test.py
+TESTS += mbbackclass_test.py
+check_SCRIPTS += mbbackclass_test.py
+TESTS += mbbackara_test.py
+check_SCRIPTS += mbbackara_test.py
+TESTS += mbbackpattern_test.py
+check_SCRIPTS += mbbackpattern_test.py
 
 TESTS += mbclean_test.py
 check_SCRIPTS += mbclean_test.py
@@ -98,6 +110,9 @@ check_SCRIPTS += mbnavlab2fnv_test.py
 TESTS += mbnavlist_test.py
 check_SCRIPTS += mbnavlist_test.py
 
+TESTS += mbphins2fnv_test.py
+check_SCRIPTS += mbphins2fnv_test.py
+
 TESTS += mbpreprocess_test.py
 check_SCRIPTS += mbpreprocess_test.py
 
@@ -158,6 +173,12 @@ check_SCRIPTS += mbusbl2fnv_test.py
 
 TESTS += mbvoxelclean_test.py
 check_SCRIPTS += mbvoxelclean_test.py
+
+TESTS += r2sonic_format_test.py
+check_SCRIPTS += r2sonic_format_test.py
+
+TESTS += simrad2_dual_head_test.py
+check_SCRIPTS += simrad2_dual_head_test.py
 
 ## HAVE_PYTHON
 # endif

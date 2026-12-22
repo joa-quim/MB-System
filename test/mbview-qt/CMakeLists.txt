@@ -43,7 +43,7 @@ endif()
 
 set(CMAKE_AUTOMOC ON)
 
-add_executable(mbview_qt_test mbview_qt_test.cc)
+add_executable(mbview_qt_test mbview_qt_test.cc mbview_qt_test_core.c)
 set_target_properties(mbview_qt_test PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 target_link_libraries(mbview_qt_test PRIVATE mbview-qt mbaux mbio Qt6::Widgets ${mbvq_test_gl} ${MB_SYSLIBS})
 
@@ -65,7 +65,15 @@ set_target_properties(mbview_qt_soundings_test PROPERTIES CXX_STANDARD 17 CXX_ST
 target_link_libraries(mbview_qt_soundings_test PRIVATE mbview-qt mbio Qt6::Widgets ${mbvq_test_gl} ${MB_SYSLIBS})
 
 add_test(NAME mbview_qt_soundings_test COMMAND mbview_qt_soundings_test --null)
-set_tests_properties(mbview_qt_soundings_test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+if(WIN32)
+  # the offscreen platform has no fonts there unless told where they are, and
+  # the labels drawn as boxes make the soundings window wider than its size
+  file(TO_CMAKE_PATH "$ENV{SystemRoot}/Fonts" mbvq_test_fonts)
+  set_tests_properties(mbview_qt_soundings_test
+                       PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QPA_FONTDIR=${mbvq_test_fonts}")
+else()
+  set_tests_properties(mbview_qt_soundings_test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endif()
 
 # Maps and the 3D soundings editor inside another program's window: ctest runs
 # the checks without drawing; --gl (where the legacy OpenGL drawing is built)
@@ -76,6 +84,30 @@ target_link_libraries(mbview_qt_embed_test PRIVATE mbview-qt mbio Qt6::Widgets $
 
 add_test(NAME mbview_qt_embed_test COMMAND mbview_qt_embed_test --null)
 set_tests_properties(mbview_qt_embed_test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+# The choice of the backend from the command line, in every build: --option
+# checks the option --renderer of the programs on argument lists, its
+# precedence over MB_RENDERER and the lines on stderr, in processes of its own
+# (--choose), without a window and with its own watchdog. The start-up check:
+# --decide its decision with scripted probes on the four platforms, --restart
+# the restart by exec and as a waited child (POSIX), --check the programs'
+# path through the check with the test hooks, each row in a process of its own
+# (a row this build cannot reach is skipped), and, with QRhi, --platform the
+# real platform and probe on the offscreen platform. --check --row10, --probe
+# and --chain need a display; ctest does not run them.
+add_executable(mbview_qt_choice_test mbview_qt_choice_test.cc)
+set_target_properties(mbview_qt_choice_test PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+target_link_libraries(mbview_qt_choice_test PRIVATE mbview-qt mbaux mbio Qt6::Widgets ${mbvq_test_gl} ${MB_SYSLIBS})
+
+add_test(NAME mbview_qt_choice_option COMMAND mbview_qt_choice_test --option)
+set_tests_properties(mbview_qt_choice_option PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
+add_test(NAME mbview_qt_choice_decide COMMAND mbview_qt_choice_test --decide)
+add_test(NAME mbview_qt_choice_restart COMMAND mbview_qt_choice_test --restart)
+add_test(NAME mbview_qt_choice_check COMMAND mbview_qt_choice_test --check)
+set_tests_properties(mbview_qt_choice_decide mbview_qt_choice_restart mbview_qt_choice_check
+                     PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
+# the restart's checks are POSIX only: 77 (skipped) on Windows
+set_tests_properties(mbview_qt_choice_restart PROPERTIES SKIP_RETURN_CODE 77)
 
 # The QRhi backend, where it is built (src/mbview-qt sets MBVQ_RHI): four
 # headless modes on the offscreen platform, each with its own watchdog. The
@@ -97,6 +129,8 @@ if(MBVQ_RHI)
   add_test(NAME mbview_qt_rhi_widgets_ratio2 COMMAND mbview_qt_rhi_test --widgets)
   set_tests_properties(mbview_qt_rhi_widgets_ratio2 PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_SCALE_FACTOR=2"
                                                                TIMEOUT 60)
+  add_test(NAME mbview_qt_choice_platform COMMAND mbview_qt_choice_test --platform)
+  set_tests_properties(mbview_qt_choice_platform PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
   if(APPLE)
     add_test(NAME mbview_qt_rhi_metal COMMAND mbview_qt_rhi_test --render-metal)
     set_tests_properties(mbview_qt_rhi_metal PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60

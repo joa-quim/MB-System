@@ -69,10 +69,10 @@ function main()
     root = joinpath(tmp, "customcpt")
     cmd_text = run_perl(grid, root, ["-W$custom_cpt"])
 
-    m = match(r"^CPT_FILE=(.*)$"m, cmd_text)
+    m = match(r"^CPT_FILE='?(.*?)'?$"m, cmd_text)
     perl_cpt_file = m !== nothing ? String(rstrip(m.captures[1], '\r')) : nothing
-    has_generation_lines = occursin(r"^echo\s+\S.*\$CPT_FILE\s*$"m, cmd_text)
-    has_cleanup_rm = occursin("rm -f \$CPT_FILE", cmd_text)
+    has_generation_lines = occursin(r"^echo\s+\S.*\$CPT_FILE\"?\s*$"m, cmd_text)
+    has_cleanup_rm = occursin(r"rm -f \"?\$CPT_FILE", cmd_text)
 
     cc = resolve_color_control(custom_cpt)
     all_ok &= check("CPT_FILE points at the given file",
@@ -112,7 +112,7 @@ function main()
     root_b = joinpath(tmp, "clamp_b")
     cmd_a = run_perl(grid, root_a, ["-W1/99/5"])
     cmd_b = run_perl(grid, root_b, ["-W1/1/5"])
-    cpt_line_re = r"^echo\s+(\S.*\S)\s+>>?\s+\$CPT_FILE\s*$"m
+    cpt_line_re = r"^echo\s+(\S.*\S)\s+>>?\s+\"?\$CPT_FILE\"?\s*$"m
     lines_a = [String(m.captures[1]) for m in eachmatch(cpt_line_re, replace(cmd_a, "\r\n" => "\n"))]
     lines_b = [String(m.captures[1]) for m in eachmatch(cpt_line_re, replace(cmd_b, "\r\n" => "\n"))]
     all_ok &= check("out-of-range palette 99 clamps to palette 1 (matches real Perl)",

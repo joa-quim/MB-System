@@ -32,7 +32,9 @@
  * render pass. In a frame, frame() runs the frame driver's start of the frame
  * and writes the uploads and the uniforms into the frame's resource update
  * batch, and record() draws inside the pass. A view and the offscreen
- * renderer of the tests run the same frame() and record().
+ * renderer of the tests run the same frame() and record(). After record(), a
+ * map or 3D soundings view draws its axes (mbvq_axes.h) as one textured
+ * quad, the last thing in the pass (set_corner(), record_corner()).
  *
  * BatchRenderer draws a view's batch (mbv_draw_batch.h): the commands in
  * stream order (BatchPlan, mbvq_rhi_model.h), each drawable command, or each
@@ -134,6 +136,7 @@
 #ifndef MBVIEW_QT_MBVQ_RHI_RENDERER_H
 #define MBVIEW_QT_MBVQ_RHI_RENDERER_H
 
+#include <QRect>
 #include <QSize>
 #include <array>
 #include <functional>
@@ -217,7 +220,8 @@ class BatchRenderer : public ViewRenderer {
 
   bool create(QRhiRenderPassDescriptor *pass, int samples) override;
   int resources() const override;
-  /* of them: pipelines, bindings, uniforms and pass; the batch's buffers and meshes */
+  /* of them: pipelines, bindings, uniforms and pass (and the corner
+     picture's resources); the batch's buffers and meshes */
   int fixed_resources() const;
   int batch_resources() const;
   /* the options of the next frames (fail_create counts only when the
@@ -247,6 +251,20 @@ class BatchRenderer : public ViewRenderer {
   virtual QRhiResourceUpdateBatch *compute(QRhiCommandBuffer *cb, QRhiResourceUpdateBatch *updates, QSize pixels);
   /* draw inside the render pass */
   void record(QRhiCommandBuffer *cb, QSize pixels);
+  /* A picture over the view's lower left corner (the axes, mbvq_axes.h),
+     drawn by record_corner() as the last thing in the pass: one quad at
+     rect, in physical pixels from the upper left corner of a render target
+     of pixels, one texel per pixel, blended over the drawing with its
+     colours premultiplied, without the depth test. picture: in
+     QImage::Format_RGBA8888_Premultiplied, rows top down, of rect's size; a
+     null one draws nothing. Its sampler and quad are made with the first
+     picture; its texture, and the bindings and pipeline that name it, with
+     the first picture and again when the picture's size changes; a picture
+     is uploaded only when it changed (QImage::cacheKey()). False if one of
+     them cannot be made: then nothing is drawn and nothing of it held, and
+     pictures of that size are not tried again until create() runs again. */
+  bool set_corner(QRhiResourceUpdateBatch *updates, const QImage &picture, QRect rect, QSize pixels);
+  void record_corner(QRhiCommandBuffer *cb);
   /* the times of the frame's pass, which its caller measures (RenderStats):
      the pass begun with the frame's updates, the commands recorded and the
      pass ended, the whole frame on the CPU, the GPU time the QRhi reports
@@ -255,14 +273,20 @@ class BatchRenderer : public ViewRenderer {
                               double end_ms);
   /* The GPU-time fallback's signal. A view painted the frame whose render()
      ran last (its paint began at or before that render()): the paint's
-     start and end (ms since the epoch of the clock, as begin_ms); the time
-     from the end of render() to the paint's end is the frame's wait, in
-     which QRhiWidget ends the offscreen frame and waits for it. */
-  void frame_painted(double paint_start_ms, double paint_end_ms);
+     start and end (ms since the epoch of the clock, as begin_ms), and the
+     refresh rate of the view's screen (Hz, for present_mark_ms). The time
+     from the end of render() to the paint's end is the paint's wait, in
+     which QRhiWidget ends the offscreen frame and, where the API does,
+     waits for it. */
+  void frame_painted(double paint_start_ms, double paint_end_ms, double refresh_hz);
   /* the view's window submitted the frame (QRhiWidget::frameSubmitted) at
      a time of the same clock: the frame painted last is measured, from the
-     paint's start to here, once (a window can submit frames this view did
-     not paint) */
+     paint's start and from the end of its render() to here, once (a window
+     can submit frames this view did not paint). A painted frame is dropped
+     when the view renders again (begin_frame()); one whose window submits
+     nothing before another widget's frame is measured to that submission
+     (in a press the view renders every frame, and one such frame marks
+     nothing: kGpuSlowFrames) */
   virtual void frame_submitted(double at_ms);
   /* an offscreen frame of the tests ended (endOffscreenFrame, which waits
      for the GPU where the API does: Metal, Vulkan and Direct3D 12): its wait
@@ -352,20 +376,31 @@ class BatchRenderer : public ViewRenderer {
            QRhiBuffer::UsageFlags usage = QRhiBuffer::VertexBuffer, bool *new_object = nullptr);
   /* a shader of the resources (":/mbvq/...qsb") */
   static QShader shader(const char *name);
-  /* the GPU-time fallback: a frame's measured wait and total into the
-     statistics, then, with the fake times where set, to feed_gpu() */
-  void measured(double wait_ms, double total_ms);
+  /* the GPU-time fallback: a frame's measured paint's wait and total into
+     the statistics, then its input to the rule (gpu_input(): the paint's
+     wait, or where the present is measured after_ms, the time from the end
+     of render() to the frame's end; the fake times where set; the mark,
+     least wait and lag of the measure) into the statistics and to
+     feed_gpu() */
+  void measured(double wait_ms, double total_ms, double after_ms);
   /* a measured frame for the view's rule (the map, the 3D soundings) */
-  virtual void feed_gpu(double /* wait_ms */, double /* total_ms */) {}
+  virtual void feed_gpu(const GpuInput & /* input */) {}
   /* the QRhi's backend as the model's plain value */
   WaitApi wait_api() const;
-  /* the fallback can act in this frame (it acts only during the view's
-     press): the QRhi's API waits for the GPU in endOffscreenFrame(), or the
-     times are fake (gpu_wait_counts) */
+  /* how the fallback measures a frame (gpu_measure: by the QRhi's API, the
+     fake times and RenderOptions::gpu_present) */
+  GpuMeasure measure_kind() const;
+  /* the fallback judges this API's frames (gpu_measure: every API but Null,
+     which with fake times or the tests' switch; it acts only during the
+     view's press). A view's frames are measured at its window's
+     submission; an offscreen frame only where endOffscreenFrame() waits for
+     the GPU (Metal, Vulkan, Direct3D 12) or with fake times. */
   bool gpu_rule() const;
   /* uploads are copies on the GPU in the frame's command buffer (Vulkan,
-     Direct3D 12), so a measured wait holds them (on Metal they are copied on
-     the CPU in render()); false while a fake wait replaces the measured one */
+     Direct3D 12) or recorded copies replayed in endOffscreenFrame() (OpenGL,
+     Direct3D 11), so a measured wait holds them (on Metal they are copied
+     on the CPU in render()); false while a fake wait replaces the measured
+     one */
   bool uploads_in_wait() const;
   /* the device pixel ratio the sizes are scaled with: the view's, else the
      options' */
@@ -392,10 +427,14 @@ class BatchRenderer : public ViewRenderer {
 
  private:
   /* the GPU-time fallback: a painted frame whose submission is still to
-     come, its paint's start and its wait */
+     come, its paint's start, the end of its render(), its wait, and the
+     refresh rate of the view's screen at that paint (0: none, as before the
+     first paint) */
   bool paint_due_ = false;
   double paint_start_ms_ = 0.0;
+  double paint_render_end_ms_ = 0.0;
   double paint_wait_ms_ = 0.0;
+  double refresh_hz_ = 0.0;
   struct MeshGpu {
     struct mbv_draw_shape shape;
     GluVariant variant = GluVariant::Sgi;
@@ -413,6 +452,10 @@ class BatchRenderer : public ViewRenderer {
   /* group g's run lists from the plan, each written whole into a buffer of
      exactly its size (none for none); false if one cannot be made */
   bool write_runs(QRhiResourceUpdateBatch *updates, int group);
+  /* the corner picture's resources for a texture of size (set_corner());
+     false if one cannot be made */
+  bool make_corner(QSize size);
+  void release_corner();
 
   std::unique_ptr<QRhiBuffer> uniforms_; /* the ring of uniform slots, one per drawable command or run */
   quint32 slot_stride_ = 0;
@@ -453,6 +496,26 @@ class BatchRenderer : public ViewRenderer {
   std::vector<MeshGpu *> item_meshes_; /* the mesh of each draw of the plan (markers) */
   uint64_t mesh_clock_ = 0;
   double view_ratio_ = 0.0;
+  /* the corner picture (set_corner()), nothing before the first: its
+     pipeline, bindings, sampler, quad (the position and texture coordinates
+     of its four corners, a triangle strip) and texture; the picture in the
+     texture (QImage::cacheKey(), 0: none), the rectangle and render-target
+     size the quad was written for, and whether record_corner() draws */
+  struct Corner {
+    std::unique_ptr<QRhiGraphicsPipeline> pipeline;
+    std::unique_ptr<QRhiShaderResourceBindings> bindings;
+    std::unique_ptr<QRhiSampler> sampler;
+    std::unique_ptr<QRhiBuffer> quad;
+    std::unique_ptr<QRhiTexture> texture;
+    qint64 picture = 0;
+    QRect rect;
+    QSize pixels;
+    bool drawn = false;
+  };
+  Corner corner_;
+  /* the size of the picture whose resources could not be made
+     (set_corner()), until create() runs again; empty: none */
+  QSize corner_failed_;
 };
 
 class MapRenderer final : public BatchRenderer {
@@ -508,7 +571,7 @@ class MapRenderer final : public BatchRenderer {
   int view_fixed_resources() const override;
   void record_view(QRhiCommandBuffer *cb, QSize pixels, const DrawItem &item, int depth) override;
   void release_view() override { drop_tiles(); }
-  void feed_gpu(double wait_ms, double total_ms) override;
+  void feed_gpu(const GpuInput &input) override;
 
  private:
   struct TileGpu {
@@ -613,7 +676,7 @@ class SoundingsRenderer final : public BatchRenderer {
   int view_fixed_resources() const override;
   void record_view(QRhiCommandBuffer *cb, QSize pixels, const DrawItem &item, int depth) override;
   void release_view() override { drop_soundings(); }
-  void feed_gpu(double wait_ms, double total_ms) override;
+  void feed_gpu(const GpuInput &input) override;
 
  private:
   /* the buffers of a chunk: positions and colours in two sets, the index

@@ -50,6 +50,13 @@
 #include "mb_process.h"
 #include "mb_status.h"
 
+/* One shell word for system(): the text quoted, or the text itself if it
+   cannot be quoted (as before quoting was added) */
+static const char *shell_word(const char *text, char *out, size_t size) {
+  return mb_shell_quote(text, out, size) != NULL ? out : text;
+}
+
+#include "mbnavadjust_io.h"
 #include "mbnavadjust_core.h"
 
 /* status variables - private to this file (mbnavadjust_prog.c and
@@ -3445,7 +3452,8 @@ int mbnavadjust_updategrid(int verbose, struct mbna_project *project_ptr) {
   mb_pathplus npath;
   mb_pathplus apath;
   mb_pathplus spath;
-  mb_pathplus command;
+  mb_command command;
+  char qdir[2 * MB_PATH_MAXLINE + 2];
   FILE *nfp, *afp;
   char *result;
   mb_command buffer;
@@ -3558,7 +3566,7 @@ int mbnavadjust_updategrid(int verbose, struct mbna_project *project_ptr) {
     lat_max = lat_max_adj + dlat;
     snprintf(apath, sizeof(apath), "%s/mbgrid_adj.cmd", project.datadir);
     if ((afp = fopen(apath, "w")) != NULL) {
-      fprintf(afp, "mbgrid -I datalistp.mb-1 \\\n\t-R%.8f/%.8f/%.8f/%.8f \\\n\t-A2 -F5 -N -C2 \\\n\t-O ProjectTopoAdj\n\n",
+      fprintf(afp, "mbgrid -I datalistp.mb-1 " MBNA_SHELL_CONTINUE "-R%.8f/%.8f/%.8f/%.8f " MBNA_SHELL_CONTINUE "-A2 -F5 -N -C2 " MBNA_SHELL_CONTINUE "-O ProjectTopoAdj\n\n",
               lon_min, lon_max, lat_min, lat_max);
 
       for (int isurvey = 0; isurvey < project.num_surveys; isurvey++) {
@@ -3601,15 +3609,17 @@ int mbnavadjust_updategrid(int verbose, struct mbna_project *project_ptr) {
         lon_max += dlon;
         lat_min -= dlat;
         lat_max += dlat;
-        fprintf(afp, "mbgrid -I datalist_%4.4dp.mb-1 \\\n\t-R%.8f/%.8f/%.8f/%.8f \\\n\t-A2 -F5 -N -C2 \\\n\t-O ProjectTopoAdj_%4.4d\n\n",
+        fprintf(afp, "mbgrid -I datalist_%4.4dp.mb-1 " MBNA_SHELL_CONTINUE "-R%.8f/%.8f/%.8f/%.8f " MBNA_SHELL_CONTINUE "-A2 -F5 -N -C2 " MBNA_SHELL_CONTINUE "-O ProjectTopoAdj_%4.4d\n\n",
                 isurvey, lon_min, lon_max, lat_min, lat_max, isurvey);
       }
       fclose(afp);
     }
 
-    snprintf(command, sizeof(command), "chmod +x %s/mbgrid_adj.cmd", project.datadir);
+#ifndef _WIN32 /* no exec bit there */
+    snprintf(command, sizeof(command), "chmod +x %s/mbgrid_adj.cmd", shell_word(project.datadir, qdir, sizeof(qdir)));
     fprintf(stderr, "Executing:\n%s\n\n", command);
     /* const int shellstatus = */ system(command);
+#endif
 
     /* run mbdatalist to create datalistp.mb-1, update ancillary files,
         and clear any processing lock files */
@@ -3618,11 +3628,11 @@ int mbnavadjust_updategrid(int verbose, struct mbna_project *project_ptr) {
       fprintf(stderr, "%s\n", message);
     if (mbna_verbose == 0)
       fprintf(stderr, "%s", message);
-    snprintf(command, sizeof(command), "cd %s ; mbdatalist -Idatalist.mb-1 -O -Y -Z -V", project.datadir);
+    snprintf(command, sizeof(command), MBNA_SHELL_CD "mbdatalist -Idatalist.mb-1 -O -Y -Z -V", shell_word(project.datadir, qdir, sizeof(qdir)));
     fprintf(stderr, "Executing:\n%s\n\n", command);
     /* const int shellstatus = */ system(command);
     for (int isurvey = 0; isurvey < project.num_surveys; isurvey++) {
-      snprintf(command, sizeof(command), "cd %s ; mbdatalist -Idatalist_%4.4d.mb-1 -Z -V", project.datadir, isurvey);
+      snprintf(command, sizeof(command), MBNA_SHELL_CD "mbdatalist -Idatalist_%4.4d.mb-1 -Z -V", shell_word(project.datadir, qdir, sizeof(qdir)), isurvey);
       fprintf(stderr, "Executing:\n%s\n\n", command);
       /* const int shellstatus = */ system(command);
     }
@@ -3788,7 +3798,7 @@ int mbnavadjust_updategrid(int verbose, struct mbna_project *project_ptr) {
         fprintf(stderr, "%s\n", message);
       if (mbna_verbose == 0)
         fprintf(stderr, "%s", message);
-      snprintf(command, sizeof(command), "cd %s ; mbprocess -C4", project.datadir);
+      snprintf(command, sizeof(command), MBNA_SHELL_CD "mbprocess -C4", shell_word(project.datadir, qdir, sizeof(qdir)));
       fprintf(stderr, "Executing:\n%s\n\n", command);
       /* const int shellstatus = */ system(command);
     }
@@ -3800,7 +3810,7 @@ int mbnavadjust_updategrid(int verbose, struct mbna_project *project_ptr) {
         fprintf(stderr, "%s\n", message);
       if (mbna_verbose == 0)
         fprintf(stderr, "%s", message);
-      snprintf(command, sizeof(command), "cd %s ; ./mbgrid_adj.cmd", project.datadir);
+      snprintf(command, sizeof(command), MBNA_SHELL_CD MBNA_SHELL_HERE "mbgrid_adj.cmd", shell_word(project.datadir, qdir, sizeof(qdir)));
       fprintf(stderr, "Executing:\n%s\n\n", command);
       /* const int shellstatus = */ system(command);
       project.grid_status = MBNA_GRID_CURRENT;

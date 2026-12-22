@@ -37,8 +37,8 @@
 #include <stdint.h>
 
 /* Define version and date for this release */
-#define MB_VERSION "5.8.3beta34"
-#define MB_VERSION_DATE "4 December 2026"
+#define MB_VERSION "5.8.3beta37"
+#define MB_VERSION_DATE "21 December 2026"
 
 /* CMake supports current OS's and so there is only one form of RPC and XDR and no mb_config.h file */
 #ifdef CMAKE_BUILD_SYSTEM
@@ -71,7 +71,9 @@
 #  define strtok_r(str, delim, saveptr) strtok_s((str), (delim), (saveptr))
 #  define popen _popen
 #  define pclose _pclose
-#  define sleep(s) Sleep((s) * 1000)
+#  ifndef QT_CORE_LIB /* QThread::sleep in the Qt headers */
+#    define sleep(s) Sleep((s) * 1000)
+#  endif
 #  define fseeko(fp, off, whence) _fseeki64((fp), (off), (whence))
 #  define ftello _ftelli64
 #  ifndef S_ISDIR
@@ -134,7 +136,9 @@ extern "C" {
 #endif
 
 #ifdef _WIN32
+#ifndef QT_CORE_LIB /* QThread::sleep in the Qt headers */
 #define sleep Sleep
+#endif
 #define popen _popen
 #define pclose _pclose
 #define ftello ftell
@@ -512,6 +516,7 @@ void mb_cvt_to_nix_path(char *path);
 MBIO_API int mb_check_info(int verbose, char *file, int lonflip, double bounds[4], bool *file_in_bounds, int *error);
 MBIO_API bool mb_should_make_fbt(int verbose, int format);
 MBIO_API bool mb_should_make_fnv(int verbose, int format);
+MBIO_API char *mb_shell_quote(const char *text, char *out, size_t size);
 MBIO_API int mb_make_info(int verbose, bool force, char *file, int format, int *error);
 /* How mb_make_info() runs the MB-System programs it needs (mbinfo, mbcopy, mblist): `program` with
    `args`, its standard output appended to `outfile` (NULL = not captured); 0 = success. NULL, the
@@ -675,6 +680,12 @@ MBIO_API int mb_extract_wc(int verbose, void *mbio_ptr, void *store_ptr, int nbe
                            int time_i[7], double *time_d, int *nbeams, int *nsamples_max, int *swath, double *angle_across,
                            double *angle_along, double *sample_interval, double *soundspeed, int *start_sample, int *nsamples,
                            double *detect_sample, float *amplitude, int *error);
+MBIO_API int mb_extract_radiometry(int verbose, void *mbio_ptr, void *store_ptr, int nbeams_alloc, int *kind, int *nbeams,
+                          int *amp_state, int *ss_state, double *bs_normal, double *bs_oblique, double *crossover_angle,
+                          double *range_normal, double *calibration_offset, double *soundspeed, int *sector,
+                          double *frequency, double *pulse_length, double *absorption, double *source_level,
+                          double *receive_sensitivity, double *tvg, double *ss_mean, double *rx_angle, int *error);
+MBIO_API int mb_insert_radiometry(int verbose, void *mbio_ptr, void *store_ptr, int amp_state, int ss_state, int *error);
 MBIO_API int mb_extract_segytraceheader(int verbose, void *mbio_ptr, void *store_ptr, int *kind, void *segytraceheader_ptr, int *error);
 MBIO_API int mb_extract_segy(int verbose, void *mbio_ptr, void *store_ptr, int *sampleformat, int *kind, void *segyheader_ptr,
                     float *segydata, int *error);

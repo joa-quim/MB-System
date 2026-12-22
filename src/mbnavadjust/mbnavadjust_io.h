@@ -46,6 +46,19 @@
 #include "mb_status.h"
 #endif
 
+/* The shell that system() runs is cmd.exe on Windows: the start of a command
+   that runs in another directory (%s, a shell word), the start of a script of
+   that directory, and the continuation of a line of the script */
+#ifdef _WIN32
+#define MBNA_SHELL_CD "cd /d %s && "
+#define MBNA_SHELL_HERE ".\\"
+#define MBNA_SHELL_CONTINUE "^\n\t"
+#else
+#define MBNA_SHELL_CD "cd %s ; "
+#define MBNA_SHELL_HERE "./"
+#define MBNA_SHELL_CONTINUE "\\\n\t"
+#endif
+
 /* Current MBnavadjust project file verion is 3.16 */
 #define MBNA_FILE_VERSION_MAJOR 3
 #define MBNA_FILE_VERSION_MINOR 16

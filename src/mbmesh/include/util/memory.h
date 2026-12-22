@@ -7,10 +7,11 @@
 
 #ifdef _WIN32
 #ifndef NOMINMAX
-#define NOMINMAX
+#define NOMINMAX // keep std::min and std::max usable after windows.h
 #endif
-// before windows.h, as mb_define.h has it, or windows.h brings in the old winsock.h first
-#include <winsock2.h>
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
 #include <windows.h>
 #include <psapi.h>
 // windows.h defines near and far as empty macros, and the mbmesh code uses them as names
@@ -23,12 +24,12 @@
 namespace mbmesh {
 
 // The largest amount of physical memory this process has had in use at one time, in bytes, or 0 if the system does
-// not say. getrusage() reports it in bytes on macOS and in kilobytes on Linux and the other systems; Windows has the
-// peak working set (K32GetProcessMemoryInfo is in kernel32, so no psapi library is needed).
+// not say. getrusage() reports it in bytes on macOS and in kilobytes on Linux and the other systems; Windows has no
+// getrusage() and reports the peak working set in bytes.
 [[nodiscard]] inline std::size_t peak_memory_bytes() {
 #ifdef _WIN32
     PROCESS_MEMORY_COUNTERS counters;
-    if (!K32GetProcessMemoryInfo(GetCurrentProcess(), &counters, sizeof(counters))) {
+    if (!GetProcessMemoryInfo(GetCurrentProcess(), &counters, sizeof(counters))) {
         return 0;
     }
     return static_cast<std::size_t>(counters.PeakWorkingSetSize);

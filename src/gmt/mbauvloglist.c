@@ -386,7 +386,7 @@ int GMT_mbauvloglist(void *V_API, int mode, void *args) {
 				break;
 			case 'A':
 			case 'a':
-				sscanf(opt->arg, "%1023s", altitude_file);
+				snprintf(altitude_file, sizeof(altitude_file), "%s", opt->arg);
 				altitude_merge = true;
 				break;
 			case 'C':
@@ -403,7 +403,7 @@ int GMT_mbauvloglist(void *V_API, int mode, void *args) {
 				break;
 			case 'I':
 			case 'i':
-				sscanf(opt->arg, "%1023s", file);
+				snprintf(file, sizeof(file), "%s", opt->arg);
 				break;
 			case 'L':
 			case 'l':
@@ -419,7 +419,7 @@ int GMT_mbauvloglist(void *V_API, int mode, void *args) {
 			}
 			case 'N':
 			case 'n':
-				sscanf(opt->arg, "%1023s", nav_file);
+				snprintf(nav_file, sizeof(nav_file), "%s", opt->arg);
 				nav_merge = true;
 				break;
 			case 'O':

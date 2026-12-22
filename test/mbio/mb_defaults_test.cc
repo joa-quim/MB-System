@@ -38,8 +38,13 @@ TEST(MbVersion, Basic) {
             mb_version(verbose, version_string, &version_id, &version_major,
                        &version_minor, &version_archive, &error));
   EXPECT_EQ(MB_ERROR_NO_ERROR, error);
+#if GTEST_USES_SIMPLE_RE  /* Windows: \d but no [0-9]; POSIX regular expressions the reverse */
   EXPECT_THAT(version_string,
               testing::ContainsRegex("^\\d+\\.\\d+\\.\\d+"));
+#else
+  EXPECT_THAT(version_string,
+              testing::ContainsRegex("^[0-9]+\\.[0-9]+\\.[0-9]+"));
+#endif
   EXPECT_GE(version_id, 50700009);
   EXPECT_LT(version_id, 70000000);
   EXPECT_GE(version_major, 4);

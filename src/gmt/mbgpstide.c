@@ -87,6 +87,12 @@
 #include <sys/stat.h>
 
 #include "mb_define.h"
+/* One shell word for system() or popen(): the text quoted, or the text itself
+   if it cannot be quoted */
+static const char *shell_word(const char *text, char *out, size_t size) {
+  return mb_shell_quote(text, out, size) != NULL ? out : text;
+}
+
 #include "mb_format.h"
 #include "mb_io.h"
 #include "mb_process.h"
@@ -220,7 +226,7 @@ static int parse(struct GMT_CTRL *GMT, struct MBGPSTIDE_CTRL *Ctrl, struct GMT_O
 			break;
 		case 'T':
 		case 't':
-			sscanf(opt->arg, "%1023s", Ctrl->T.geoidgrid);
+			snprintf(Ctrl->T.geoidgrid, sizeof(Ctrl->T.geoidgrid), "%s", opt->arg);
 			Ctrl->T.active = true;
 			break;
 		case 'U':
@@ -565,11 +571,26 @@ int GMT_mbgpstide(void *V_API, int mode, void *args) {
 				snprintf(nav_file, sizeof(nav_file), "%s.fnv", swath_file);
 				struct stat file_status;
 				const int fstat = stat(nav_file, &file_status);
-				char line[2*MB_PATH_MAXLINE+100] = "";
-				if (fstat == 0 && (file_status.st_mode & S_IFMT) != S_IFDIR) {
-					snprintf(line, sizeof(line), "awk '{ print $8 \" \" $9 \" \" $7 }' %s | grdtrack -G%s", nav_file, geoidgrid);
+				/* grdtrack cuts its -G grid name at a blank, so for a grid in a folder
+				   with blanks it runs in that folder with the grid's own name */
+				char qgrid[2 * MB_PATH_MAXLINE + 2];
+				char qdir[2 * MB_PATH_MAXLINE + 2];
+				char grdtrack[4 * MB_PATH_MAXLINE + 100] = "";
+				const char *slash = strrchr(geoidgrid, '/');
+				if (strchr(geoidgrid, ' ') != NULL && slash != NULL && slash > geoidgrid) {
+					mb_path geoiddir = "";
+					snprintf(geoiddir, sizeof(geoiddir), "%.*s", (int)(slash - geoidgrid), geoidgrid);
+					snprintf(grdtrack, sizeof(grdtrack), "(cd %s && grdtrack -G%s)", shell_word(geoiddir, qdir, sizeof(qdir)),
+					         shell_word(slash + 1, qgrid, sizeof(qgrid)));
 				} else {
-					snprintf(line, sizeof(line), "mblist -F%d -I%s -OXYU | grdtrack -G%s", format, file, geoidgrid);
+					snprintf(grdtrack, sizeof(grdtrack), "grdtrack -G%s", shell_word(geoidgrid, qgrid, sizeof(qgrid)));
+				}
+				char qfile[2 * MB_PATH_MAXLINE + 2];
+				char line[6 * MB_PATH_MAXLINE + 200] = "";
+				if (fstat == 0 && (file_status.st_mode & S_IFMT) != S_IFDIR) {
+					snprintf(line, sizeof(line), "awk '{ print $8 \" \" $9 \" \" $7 }' %s | %s", shell_word(nav_file, qfile, sizeof(qfile)), grdtrack);
+				} else {
+					snprintf(line, sizeof(line), "mblist -F%d -I%s -OXYU | %s", format, shell_word(file, qfile, sizeof(qfile)), grdtrack);
 				}
 				if ((tfp = popen(line, "r")) != NULL) {
 					read_geoid = true;

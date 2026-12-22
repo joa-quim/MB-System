@@ -158,6 +158,18 @@ bool mbsvp_join(char *out, size_t size, const char *dir, const char *name) {
   return len > 0 && (size_t)len < size;
 }
 /*--------------------------------------------------------------------*/
+bool mbsvp_is_absolute(const char *path) {
+  if (path[0] == '/')
+    return true;
+#ifdef _WIN32
+  if (path[0] == '\\')
+    return true;
+  if (isalpha((unsigned char)path[0]) && path[1] == ':' && (path[2] == '/' || path[2] == '\\'))
+    return true;
+#endif
+  return false;
+}
+/*--------------------------------------------------------------------*/
 int mbsvp_absolute_path(int verbose, const char *path, char *out, size_t size, int *error) {
   if (verbose >= 2) {
     fprintf(stderr, "\ndbg2  Function <%s> called\n", __func__);

@@ -54,6 +54,26 @@
 #include "mbsys_simrad2.h"
 #include "mbsys_simrad3.h"
 
+/*--------------------------------------------------------------------*/
+/* Path helpers for the datalist and imagelist readers: on Windows a path
+   may also use backslashes and start with a drive letter. */
+static char *mb_path_separator(const char *path) {
+  char *separator = strrchr(path, '/');
+#ifdef _WIN32
+  char *backslash = strrchr(path, '\\');
+  if (backslash != NULL && (separator == NULL || backslash > separator))
+    separator = backslash;
+#endif
+  return separator;
+}
+static bool mb_path_absolute(const char *path) {
+#ifdef _WIN32
+  if (path[0] == '\\' || (path[0] != '\0' && path[1] == ':'))
+    return true;
+#endif
+  return path[0] == '/';
+}
+
 /* Alias table for old (pre-version 4.0) format id's */
 const int format_alias_table[] = {
     0,  /* NULL */
@@ -392,6 +412,12 @@ int mb_format_register(int verbose, int *format, void *mbio_ptr, int *error) {
   }
   else if (*format == MBF_KEMKMALL) {
     status = mbr_register_kemkmall(verbose, mbio_ptr, error);
+  }
+  else if (*format == MBF_R2SONICR) {
+    status = mbr_register_r2sonicr(verbose, mbio_ptr, error);
+  }
+  else if (*format == MBF_R2SONICP) {
+    status = mbr_register_r2sonicp(verbose, mbio_ptr, error);
   }
   else {
     status = MB_FAILURE;
@@ -1024,6 +1050,18 @@ int mb_format_info(int verbose, int *format, int *system, int *beams_bath_max, i
   }
   else if (*format == MBF_KEMKMALL) {
     status = mbr_info_kemkmall(verbose, system, beams_bath_max, beams_amp_max, pixels_ss_max, format_name, system_name,
+                  format_description, numfile, filetype, variable_beams, traveltime, beam_flagging,
+                  platform_source, nav_source, sensordepth_source, heading_source, attitude_source, svp_source,
+                  beamwidth_xtrack, beamwidth_ltrack, error);
+  }
+  else if (*format == MBF_R2SONICR) {
+    status = mbr_info_r2sonicr(verbose, system, beams_bath_max, beams_amp_max, pixels_ss_max, format_name, system_name,
+                  format_description, numfile, filetype, variable_beams, traveltime, beam_flagging,
+                  platform_source, nav_source, sensordepth_source, heading_source, attitude_source, svp_source,
+                  beamwidth_xtrack, beamwidth_ltrack, error);
+  }
+  else if (*format == MBF_R2SONICP) {
+    status = mbr_info_r2sonicp(verbose, system, beams_bath_max, beams_amp_max, pixels_ss_max, format_name, system_name,
                   format_description, numfile, filetype, variable_beams, traveltime, beam_flagging,
                   platform_source, nav_source, sensordepth_source, heading_source, attitude_source, svp_source,
                   beamwidth_xtrack, beamwidth_ltrack, error);
@@ -1768,7 +1806,7 @@ int mb_get_format(int verbose, char *filename, char *fileroot, int *format, int 
   }
 
   FILE *checkfp;
-  mb_path parfile;
+  mb_pathplus parfile;
   mb_path dummy;
   int pformat;
   struct stat statbuf;
@@ -2793,6 +2831,32 @@ int mb_get_format(int verbose, char *filename, char *fileroot, int *format, int 
     }
   }
 
+  /* look for an R2Sonic *.bath or *.r2sc file: the first packet is a BTH0 packet */
+  if (!found) {
+    int i;
+    if (strlen(filename) >= 6)
+      i = strlen(filename) - 5;
+    else
+      i = 0;
+    if ((suffix = strstr(&filename[i], ".bath")) != NULL || (suffix = strstr(&filename[i], ".r2sc")) != NULL ||
+        (suffix = strstr(&filename[i], ".BATH")) != NULL || (suffix = strstr(&filename[i], ".R2SC")) != NULL) {
+      suffix_len = strlen(suffix);
+      if (suffix_len == 5) {
+        if ((checkfp = fopen(filename, "rb")) != NULL) {
+          if (fread(buffer, 1, 4, checkfp) == 4 && strncmp(buffer, "BTH0", 4) == 0) {
+            if (fileroot != NULL) {
+              strncpy(fileroot, filename, strlen(filename) - suffix_len);
+              fileroot[strlen(filename) - suffix_len] = '\0';
+            }
+            *format = MBF_R2SONICR;
+            found = true;
+          }
+          fclose(checkfp);
+        }
+      }
+    }
+  }
+
   /* look for a Imagex multibeam .83p format convention */
   if (!found) {
     int i;
@@ -3039,7 +3103,7 @@ int mb_get_format(int verbose, char *filename, char *fileroot, int *format, int 
   }
 
   /* finally check for parameter file */
-  sprintf(parfile, "%s.par", filename);
+  snprintf(parfile, sizeof(parfile), "%s.par", filename);
   if (stat(parfile, &statbuf) == 0) {
     if ((checkfp = fopen(parfile, "r")) != NULL) {
       while ((result = fgets(buffer, MBP_FILENAMESIZE, checkfp)) == buffer) {
@@ -3118,26 +3182,6 @@ int mb_get_format(int verbose, char *filename, char *fileroot, int *format, int 
   return (status);
 }
 /*--------------------------------------------------------------------*/
-/* The last directory separator of a path: '/', and on Windows also '\' */
-static char *mb_datalist_last_separator(const char *path) {
-  const char *slash = strrchr(path, '/');
-#ifdef _WIN32
-  const char *backslash = strrchr(path, '\\');
-  if (backslash != NULL && (slash == NULL || backslash > slash))
-    slash = backslash;
-#endif
-  return (char *)slash;
-}
-/* A path that a datalist entry is not relative to: one starting with '/', and on Windows
-   also one starting with '\' or a drive letter */
-static bool mb_datalist_absolute_path(const char *path) {
-#ifdef _WIN32
-  if (path[0] == '\\' || (path[0] != '\0' && path[1] == ':'))
-    return true;
-#endif
-  return path[0] == '/';
-}
-/*--------------------------------------------------------------------*/
 int mb_datalist_open(int verbose, void **datalist_ptr, char *path, int look_processed, int *error) {
   if (verbose >= 2) {
     fprintf(stderr, "\ndbg2  MBIO function <%s> called\n", __func__);
@@ -3171,12 +3215,32 @@ int mb_datalist_open(int verbose, void **datalist_ptr, char *path, int look_proc
 
     if ((datalist->fp = fopen(path, "r")) == NULL) {
       mb_freed(verbose, __FILE__, __LINE__, (void **)datalist_ptr, error);
+      datalist = NULL;
       status = MB_FAILURE;
       *error = MB_ERROR_OPEN_FAIL;
     }
     else {
-      strcpy(datalist->path, path);
-      datalist->open = true;
+      /* a datalist is text: refuse a binary file, usually a swath file given in
+          place of a datalist (regular files only, a pipe cannot be rewound) */
+      struct stat file_status;
+      if (stat(path, &file_status) == 0 && (file_status.st_mode & S_IFMT) == S_IFREG) {
+        char start[MB_PATH_MAXLINE];
+        const size_t nstart = fread(start, 1, sizeof(start), datalist->fp);
+        rewind(datalist->fp);
+        if (memchr(start, '\0', nstart) != NULL) {
+          fprintf(stderr, "\nMBIO Error: %s is not a datalist but a binary file.\n", path);
+          fprintf(stderr, "To use a single swath file, put its name into a datalist.\n");
+          fclose(datalist->fp);
+          mb_freed(verbose, __FILE__, __LINE__, (void **)datalist_ptr, error);
+          datalist = NULL;
+          status = MB_FAILURE;
+          *error = MB_ERROR_OPEN_FAIL;
+        }
+      }
+      if (status == MB_SUCCESS) {
+        snprintf(datalist->path, sizeof(mb_path), "%s", path);
+        datalist->open = true;
+      }
     }
   }
 
@@ -3384,7 +3448,7 @@ int mb_datalist_read2(int verbose, void *datalist_ptr, int *pstatus, char *path,
   int pformat;
   struct stat file_status;
   int fstat;
-  int file_ok;
+  bool file_ok;
   bool rawspecified = false;
   bool processedspecified = false;
   int istart;
@@ -3459,12 +3523,19 @@ int mb_datalist_read2(int verbose, void *datalist_ptr, int *pstatus, char *path,
             nscan = sscanf(&(buffer[istart]), "%s %d %lf", path, format, weight);
 
             /* get path */
-            if (nscan >= 1 && !mb_datalist_absolute_path(path) && mb_datalist_last_separator(datalist->path) != NULL &&
-                (len = mb_datalist_last_separator(datalist->path) - datalist->path + 1) > 1) {
-              strcpy(tmpstr, path);
-              strncpy(path, datalist->path, len);
-              path[len] = '\0';
-              strcat(path, tmpstr);
+            file_ok = false;
+            if (nscan >= 1 && !mb_path_absolute(path) && mb_path_separator(datalist->path) != NULL &&
+                (len = mb_path_separator(datalist->path) - datalist->path + 1) > 1) {
+              /* skip an entry whose full path does not fit */
+              if (len + strlen(path) >= MB_PATH_MAXLINE) {
+                nscan = 0;
+              }
+              else {
+                strcpy(tmpstr, path);
+                strncpy(path, datalist->path, len);
+                path[len] = '\0';
+                strcat(path, tmpstr);
+              }
             }
 
             /* guess format if no format specified */
@@ -3500,8 +3571,8 @@ int mb_datalist_read2(int verbose, void *datalist_ptr, int *pstatus, char *path,
             pfile[0] = '\0';
             if (file_ok) {
               mb_pr_get_ofile(verbose, path, &pfile_specified, pfile, error);
-              if (strlen(pfile) > 0 && !mb_datalist_absolute_path(pfile) && mb_datalist_last_separator(path) != NULL &&
-                  (len = mb_datalist_last_separator(path) - path + 1) > 1) {
+              if (strlen(pfile) > 0 && !mb_path_absolute(pfile) && mb_path_separator(path) != NULL &&
+                  (len = mb_path_separator(path) - path + 1) > 1 && len + strlen(pfile) < MB_PATH_MAXLINE) {
                 strcpy(tmpstr, pfile);
                 strncpy(pfile, path, len);
                 pfile[len] = '\0';
@@ -3660,7 +3731,7 @@ int mb_datalist_read3(int verbose, void *datalist_ptr,
   int pformat;
   struct stat file_status;
   int fstat;
-  int file_ok;
+  bool file_ok;
   bool rawspecified = false;
   bool processedspecified = false;
   bool altnavspecified = false;
@@ -3753,12 +3824,19 @@ int mb_datalist_read3(int verbose, void *datalist_ptr,
             }
 
             /* get path */
-            if (nscan >= 1 && !mb_datalist_absolute_path(path) && mb_datalist_last_separator(datalist->path) != NULL &&
-                (len = mb_datalist_last_separator(datalist->path) - datalist->path + 1) > 1) {
-              strcpy(tmpstr, path);
-              strncpy(path, datalist->path, len);
-              path[len] = '\0';
-              strcat(path, tmpstr);
+            file_ok = false;
+            if (nscan >= 1 && !mb_path_absolute(path) && mb_path_separator(datalist->path) != NULL &&
+                (len = mb_path_separator(datalist->path) - datalist->path + 1) > 1) {
+              /* skip an entry whose full path does not fit */
+              if (len + strlen(path) >= MB_PATH_MAXLINE) {
+                nscan = 0;
+              }
+              else {
+                strcpy(tmpstr, path);
+                strncpy(path, datalist->path, len);
+                path[len] = '\0';
+                strcat(path, tmpstr);
+              }
             }
 
             /* guess format if no format specified */
@@ -3794,8 +3872,8 @@ int mb_datalist_read3(int verbose, void *datalist_ptr,
             pfile[0] = '\0';
             if (file_ok) {
               mb_pr_get_ofile(verbose, path, &pfile_specified, pfile, error);
-              if (strlen(pfile) > 0 && !mb_datalist_absolute_path(pfile) && mb_datalist_last_separator(path) != NULL &&
-                  (len = mb_datalist_last_separator(path) - path + 1) > 1) {
+              if (strlen(pfile) > 0 && !mb_path_absolute(pfile) && mb_path_separator(path) != NULL &&
+                  (len = mb_path_separator(path) - path + 1) > 1 && len + strlen(pfile) < MB_PATH_MAXLINE) {
                 strcpy(tmpstr, pfile);
                 strncpy(pfile, path, len);
                 pfile[len] = '\0';
@@ -3803,7 +3881,7 @@ int mb_datalist_read3(int verbose, void *datalist_ptr,
               }
 
               if (!pfile_specified && *format > 0) {
-                sprintf(pfile, "%sp.mb%d", path, *format);
+                snprintf(pfile, sizeof(pfile), "%sp.mb%d", path, *format);
                 pfile_specified = MB_YES;
               }
 
@@ -4172,7 +4250,7 @@ int mb_imagelist_read(int verbose, void *imagelist_ptr,
                   int n = sscanf(buffer, "%s %s", tmp, path0);
                   if (n == 2) {
                   	  strcpy(path1, imagelist->path);
-                  	  char *slash = strrchr(path1, '/');
+                  	  char *slash = mb_path_separator(path1);
                   	  if (slash != NULL)
                   	  	slash[0] = 0;
                   	  else
@@ -4203,8 +4281,8 @@ int mb_imagelist_read(int verbose, void *imagelist_ptr,
                   /* if relative path make it global */
                   if (strcmp(path0, "NULL") != 0) {
                       int len;
-                      if (path0[0] != '/' && strrchr(imagelist->path, '/') != NULL &&
-                          (len = strrchr(imagelist->path, '/') - imagelist->path + 1) > 1) {
+                      if (!mb_path_absolute(path0) && mb_path_separator(imagelist->path) != NULL &&
+                          (len = mb_path_separator(imagelist->path) - imagelist->path + 1) > 1) {
                           char tmpstr[MB_PATH_MAXLINE];
                           strcpy(tmpstr, path0);
                           strncpy(path0, imagelist->path, len);
@@ -4230,8 +4308,8 @@ int mb_imagelist_read(int verbose, void *imagelist_ptr,
                   /* if relative path make it global */
                   if (strcmp(path1, "NULL") != 0) {
                       int len;
-                      if (path1[0] != '/' && strrchr(imagelist->path, '/') != NULL &&
-                          (len = strrchr(imagelist->path, '/') - imagelist->path + 1) > 1) {
+                      if (!mb_path_absolute(path1) && mb_path_separator(imagelist->path) != NULL &&
+                          (len = mb_path_separator(imagelist->path) - imagelist->path + 1) > 1) {
                           char tmpstr[MB_PATH_MAXLINE];
                           strcpy(tmpstr, path1);
                           strncpy(path1, imagelist->path, len);
@@ -4267,8 +4345,8 @@ int mb_imagelist_read(int verbose, void *imagelist_ptr,
 
                       /* if relative path make it global */
                       int len;
-                      if (path0[0] != '/' && strrchr(imagelist->path, '/') != NULL &&
-                          (len = strrchr(imagelist->path, '/') - imagelist->path + 1) > 1) {
+                      if (!mb_path_absolute(path0) && mb_path_separator(imagelist->path) != NULL &&
+                          (len = mb_path_separator(imagelist->path) - imagelist->path + 1) > 1) {
                           char tmpstr[MB_PATH_MAXLINE];
                           strcpy(tmpstr, path0);
                           strncpy(path0, imagelist->path, len);
@@ -4309,8 +4387,8 @@ int mb_imagelist_read(int verbose, void *imagelist_ptr,
 
                       /* if relative path make it global */
                       int len;
-                      if (path0[0] != '/' && strrchr(imagelist->path, '/') != NULL &&
-                          (len = strrchr(imagelist->path, '/') - imagelist->path + 1) > 1) {
+                      if (!mb_path_absolute(path0) && mb_path_separator(imagelist->path) != NULL &&
+                          (len = mb_path_separator(imagelist->path) - imagelist->path + 1) > 1) {
                           char tmpstr[MB_PATH_MAXLINE];
                           strcpy(tmpstr, path0);
                           strncpy(path0, imagelist->path, len);
@@ -4532,6 +4610,10 @@ int mb_get_relative_path(int verbose, char *path, char *ipwd, int *error) {
   int pwdlen = strlen(ipwd);
 
 #ifdef WIN32
+  /* a path on another drive than pwd cannot be made relative: keep it */
+  if (pathlen > 1 && pwdlen > 1 && path[1] == ':' && ipwd[1] == ':' && toupper((unsigned char)path[0]) != toupper((unsigned char)ipwd[0]))
+    return (MB_SUCCESS);
+
   /* The approximation here is to try to make a Windows path like a unix one and expect that
      the same algorithm still applies. Off course, there probably many ways this can go wrong
      because we trim the first 2 chars in strings like C:\blabla and don't put it back. But
@@ -4543,6 +4625,8 @@ int mb_get_relative_path(int verbose, char *path, char *ipwd, int *error) {
   char pwd_drive = (pwdlen > 1 && ipwd[1] == ':') ? (char)toupper((unsigned char)ipwd[0]) : '\0';
   mb_cvt_to_nix_path(path);
   mb_cvt_to_nix_path(ipwd);
+  pathlen = strlen(path);
+  pwdlen = strlen(ipwd);
 #endif
 
   int status = MB_SUCCESS;

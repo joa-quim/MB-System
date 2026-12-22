@@ -59,6 +59,9 @@
 // #define MBR_RESON7K3_DEBUG2 1
 // #define MBR_RESON7K3_DEBUG3 1
 
+/* records of a file catalog closer in time than this (seconds) are sorted as simultaneous */
+#define MBR_RESON7K3_SAMETIME 0.0001
+
 /*--------------------------------------------------------------------*/
 int mbr_info_reson7k3(int verbose, int *system, int *beams_bath_max, int *beams_amp_max, int *pixels_ss_max, char *format_name,
                       char *system_name, char *format_description, int *numfile, int *filetype, bool *variable_beams,
@@ -8828,10 +8831,37 @@ int mbr_reson7k3_FileCatalog_compare(const void *a, const void *b) {
     result = -1;
   else if (aa->time_d > bb->time_d)
     result = 1;
+
+  /* a non-ping record with the timestamp of a ping (e.g. 7610 SoundVelocity) goes
+     before the ping's records - comparing it as equal would let the sort place it
+     inside the ping, where the reader would end the ping and drop the rest of it */
+  else if (bb->pingrecord)
+    result = -1;
+  else if (aa->pingrecord)
+    result = 1;
+
+  /* other records of equal time stay in file order */
+  else if (aa->sequence < bb->sequence)
+    result = -1;
+  else if (aa->sequence > bb->sequence)
+    result = 1;
   else
     result = 0;
 
   return(result);
+};
+/*--------------------------------------------------------------------*/
+
+int mbr_reson7k3_FileCatalog_compare_time(const void *a, const void *b) {
+  const s7k3_filecatalogdata *aa = (const s7k3_filecatalogdata *) a;
+  const s7k3_filecatalogdata *bb = (const s7k3_filecatalogdata *) b;
+
+  // time order, records of equal time in file order
+  if (aa->time_d < bb->time_d)
+    return(-1);
+  if (aa->time_d > bb->time_d)
+    return(1);
+  return(aa->sequence < bb->sequence ? -1 : (aa->sequence > bb->sequence ? 1 : 0));
 };
 /*--------------------------------------------------------------------*/
 int mbr_reson7k3_rd_FileCatalog(int verbose, char *buffer, void *mbio_ptr, void *store_ptr, int *error){
@@ -8857,16 +8887,31 @@ int mbr_reson7k3_rd_FileCatalog(int verbose, char *buffer, void *mbio_ptr, void 
   int index = 0;
   int status = mbr_reson7k3_rd_header(verbose, buffer, &index, header, error);
 
-  /* extract the data */
+  /* check that the record is long enough for the record type header */
   index = header->Offset + 4;
-  mb_get_binary_int(true, &buffer[index], &(FileCatalog->size));
-  index += 4;
-  mb_get_binary_short(true, &buffer[index], &(FileCatalog->version));
-  index += 2;
-  mb_get_binary_int(true, &buffer[index], &(FileCatalog->n));
-  index += 4;
-  mb_get_binary_int(true, &buffer[index], &(FileCatalog->reserved));
-  index += 4;
+  if (status == MB_SUCCESS && header->Size < (unsigned int)index + R7KHDRSIZE_FileCatalog + MBSYS_RESON7K_RECORDTAIL_SIZE) {
+    status = MB_FAILURE;
+    *error = MB_ERROR_UNINTELLIGIBLE;
+  }
+
+  /* extract the data */
+  if (status == MB_SUCCESS) {
+    mb_get_binary_int(true, &buffer[index], &(FileCatalog->size));
+    index += 4;
+    mb_get_binary_short(true, &buffer[index], &(FileCatalog->version));
+    index += 2;
+    mb_get_binary_int(true, &buffer[index], &(FileCatalog->n));
+    index += 4;
+    mb_get_binary_int(true, &buffer[index], &(FileCatalog->reserved));
+    index += 4;
+  }
+
+  /* check that the n catalog entries fit in the record */
+  if (status == MB_SUCCESS
+      && FileCatalog->n > (header->Size - (unsigned int)index - MBSYS_RESON7K_RECORDTAIL_SIZE) / R7KRDTSIZE_FileCatalog) {
+    status = MB_FAILURE;
+    *error = MB_ERROR_UNINTELLIGIBLE;
+  }
 
   /* allocate memory for data record catalog if needed */
   if (status == MB_SUCCESS && FileCatalog->nalloc
@@ -8879,8 +8924,9 @@ int mbr_reson7k3_rd_FileCatalog(int verbose, char *buffer, void *mbio_ptr, void 
     }
   }
 
+  /* after a failure no entry is read, and n is reset to 0 below */
   int catalog_count = 0;
-  for (unsigned int i = 0; i < FileCatalog->n; i++) {
+  for (unsigned int i = 0; status == MB_SUCCESS && i < FileCatalog->n; i++) {
     filecatalogdata = &(FileCatalog->filecatalogdata[catalog_count]);
     filecatalogdata->sequence = catalog_count;
     mb_get_binary_int(true, &buffer[index], &(filecatalogdata->size));
@@ -8977,6 +9023,19 @@ int mbr_reson7k3_rd_FileCatalog(int verbose, char *buffer, void *mbio_ptr, void 
 // fprintf(stderr, "   %f\n", filecatalogdata->time_d);
       }
     }
+  }
+
+  // the records of a ping should all have the same timestamp, but the seconds are
+  // stored as 32-bit floats, and in some pings the values differ in the last digits
+  // (by up to 11 microseconds in Norbit data) - give records within MBR_RESON7K3_SAMETIME
+  // of each other one time for sorting so that they are not taken for different pings
+  // and no other record is sorted between them
+  qsort((void *)FileCatalog->filecatalogdata, FileCatalog->n,
+        sizeof(s7k3_filecatalogdata), mbr_reson7k3_FileCatalog_compare_time);
+  for (unsigned int i = 1; i < FileCatalog->n; i++) {
+    const double time_d = FileCatalog->filecatalogdata[i - 1].time_d;
+    if (FileCatalog->filecatalogdata[i].time_d - time_d < MBR_RESON7K3_SAMETIME)
+      FileCatalog->filecatalogdata[i].time_d = time_d;
   }
 
   // sort the data records, leaving the FileHeader record in place at the start
@@ -11330,12 +11389,19 @@ Have a nice day...:                              %4.4X | %d\n", store->type, sto
         // If the FileHeader record indicates the file ends with a FileCatalog
         // record, then jump to the end of file, read the FileCatalog, and jump
         // back to the current location.
+        // The offset counts from the start of the FileHeader's own file: in
+        // files joined with cat, a FileHeader that is not at the start of the
+        // file points at other data, and a file cut short ends before its
+        // FileCatalog. The catalog is therefore used only if no catalog is in
+        // use yet and a whole FileCatalog record is found there; otherwise the
+        // records are read in file order.
         if (status == MB_SUCCESS && store->FileHeader.optionaldata
             && store->FileHeader.file_catalog_size > 0
             && store->FileHeader.file_catalog_offset > 0
+            && store->FileCatalog_read.n == 0
             && mb_io_ptr->mbfp != NULL) {
           // save current file location
-          int fpos_current = ftell(mb_io_ptr->mbfp);
+          long fpos_current = ftell(mb_io_ptr->mbfp);
 
           // move to start of FileCatalog record
           /* int fstatus = */ fseek(mb_io_ptr->mbfp, store->FileHeader.file_catalog_offset, SEEK_SET);
@@ -11368,18 +11434,28 @@ Have a nice day...:                              %4.4X | %d\n", store->type, sto
             }
           }
 
-          // read the entire record into the buffer
+          // read the entire record into the buffer and parse it if it is a
+          // whole FileCatalog record - a catalog that is not there does not
+          // end the reading of the file
           if (status == MB_SUCCESS) {
+            int catalog_error = MB_ERROR_NO_ERROR;
+            int catalog_recordid = R7KRECID_None;
+            int catalog_deviceid = 0;
+            unsigned short catalog_enumerator = 0;
+            unsigned int catalog_size = 0;
             read_len = (size_t)(store->FileHeader.file_catalog_size);
-            status = mb_fileio_get(verbose, mbio_ptr, buffer, &read_len, error);
-          }
-
-          // parse the FileCatalog record
-          if (status == MB_SUCCESS) {
 //mbsys_reson7k3_print_FileHeader(verbose, &store->FileHeader, error);
-            status = mbr_reson7k3_rd_FileCatalog(verbose, buffer, mbio_ptr, store_ptr, error);
-            if (status == MB_SUCCESS) {
+            if (mb_fileio_get(verbose, mbio_ptr, buffer, &read_len, &catalog_error) == MB_SUCCESS
+                && mbr_reson7k3_chk_header(verbose, mbio_ptr, buffer, &catalog_recordid, &catalog_deviceid,
+                                           &catalog_enumerator, &catalog_size) == MB_SUCCESS
+                && catalog_recordid == R7KRECID_FileCatalog
+                && catalog_size <= read_len
+                && mbr_reson7k3_rd_FileCatalog(verbose, buffer, mbio_ptr, store_ptr, &catalog_error) == MB_SUCCESS) {
               store->nrec_FileCatalog = 1;
+            }
+            else if (verbose > 0) {
+              fprintf(stderr, "MBF_reson7k3 found no FileCatalog record where the FileHeader record points, "
+                              "the records are read in file order\n");
             }
 //mbsys_reson7k3_print_FileCatalog(verbose, &store->FileCatalog_read, error);
           }

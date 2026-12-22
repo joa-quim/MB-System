@@ -128,6 +128,8 @@ set(SRC
     mbr_oicmbari.c
     mbr_omghdcsj.c
     mbr_photgram.c
+    mbr_r2sonicp.c
+    mbr_r2sonicr.c
     mbr_reson7k3.c
     mbr_reson7kr.c
     mbr_samesurf.c
@@ -176,6 +178,7 @@ set(SRC
     mbsys_navnetcdf.c
     mbsys_netcdf.c
     mbsys_oic.c
+    mbsys_r2sonic.c
     mbsys_reson.c
     mbsys_reson7k.c
     mbsys_reson7k3.c
@@ -227,7 +230,9 @@ target_link_libraries(
   PRIVATE NetCDF::NetCDF mbbitpack mbbsio mbsapi LibPROJ::LibPROJ
   PUBLIC TIRPC::TIRPC ${MB_SYSLIBS})
 if(WIN32)
-  target_link_libraries(mbio PRIVATE mb_xdr_win32)
+  # mb_define.h includes mb_xdr_win32.h, so every user of mbio needs its
+  # include directory; mb_defaults.c uses gethostname() from Winsock
+  target_link_libraries(mbio PUBLIC mb_xdr_win32 PRIVATE ws2_32)
 endif()
 # A static mbio gets MBIO_STATIC (which empties MBIO_API, mbio_export.h) from the top
 # CMakeLists.txt, which does the same for every core library.

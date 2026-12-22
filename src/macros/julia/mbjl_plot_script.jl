@@ -73,7 +73,7 @@ const color = MbjlColor
 using ..MbjlColor: CptLine, RGB
 using ..MbjlLayout: Layout
 using ..MbjlMisc: CoastOptions, NavigationOptions, XYOverlayEntry
-using ..MbjlGrdplotScript: baseline_gmt_defaults, write_cpt_file
+using ..MbjlGrdplotScript: baseline_gmt_defaults, gmt_figure_formats, ps_from_eps_lines, write_cpt_file
 import ..MbjlGrdplotScript
 
 export NCPT, COLOR_MODE_NAMES, DEFAULT_SCALE_LABELS, SwathBounds, parse_mbinfo,
@@ -646,10 +646,13 @@ function generate_script_plot(opts::ScriptOptionsPlot, command_line::OptS = noth
     end
     file_list_q = q(file_list)
 
-    push!(lines, "gmt begin $(q(opts.root)) $(opts.output_format)")
+    # ps is made as eps and renamed after gmt end; see gmt_figure_formats()
+    figure_formats, ps_from_eps = gmt_figure_formats(opts.output_format)
+
+    push!(lines, "gmt begin $(q(opts.root)) $(figure_formats)")
     push!(lines, "")
     if opts.dpi !== nothing && opts.dpi != 0
-        push!(lines, "gmt figure $(q(opts.root)) $(opts.output_format) E$(opts.dpi)")
+        push!(lines, "gmt figure $(q(opts.root)) $(figure_formats) E$(opts.dpi)")
         push!(lines, "")
     end
 
@@ -790,6 +793,7 @@ function generate_script_plot(opts::ScriptOptionsPlot, command_line::OptS = noth
     push!(lines, "")
     push!(lines, "gmt end")
     push!(lines, "")
+    append!(lines, ps_from_eps_lines(ps_from_eps, q(opts.root)))
 
     cleanup = String[]
     if opts.fmt >= 0

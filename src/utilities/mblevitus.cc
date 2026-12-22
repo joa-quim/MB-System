@@ -154,7 +154,7 @@ int main(int argc, char **argv) {
           }
         }
         else if (strcmp("output-file", options[option_index].name) == 0) {
-          sscanf(optarg, "%1023s", ofile);
+          snprintf(ofile, sizeof(ofile), "%s", optarg);
         }
         else if (strcmp("verbose", options[option_index].name) == 0) {
           verbose++;
@@ -182,7 +182,7 @@ int main(int argc, char **argv) {
       }
       case 'O':
       case 'o':
-        sscanf(optarg, "%1023s", ofile);
+        snprintf(ofile, sizeof(ofile), "%s", optarg);
         break;
       case '?':
         errflg = true;

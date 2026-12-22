@@ -148,11 +148,15 @@ function build_arg_parser()::ArgParser
     )
 
     g = add_argument_group(p, "swath navigation / ping-number overlay")
-    add_argument!(g, "--nav-file", metavar = "DATALIST", help = "MB-System swath datalist to plot navigation from")
-    add_argument!(g, "--nav-format", metavar = "FMT", help = "datalist format code [auto-detected via mbformat]")
+    add_argument!(g,
+        "--nav-file", action = :append, default = String[], metavar = "DATALIST[:pen=..][:format=..]",
+        help = "MB-System swath datalist to plot navigation from, optionally with its own pen and format, e.g. " *
+               "\"cruise1.mb-1:pen=1p,red\" (repeatable; each one is plotted separately)",
+    )
+    add_argument!(g, "--nav-format", metavar = "FMT", help = "default datalist format code [auto-detected via mbformat]")
     add_argument!(g, "--nav-ticks", metavar = "SPEC", help = "tick/annotation spec, e.g. \"0.25/1/4/0.15\", or \"F\"/\"FP\" for filename annotation")
     add_argument!(g, "--ping-ticks", metavar = "TICK/ANNOT/LEN", help = "ping-number annotation spec, e.g. \"50/100/0.1\"")
-    add_argument!(g, "--nav-pen", metavar = "PEN")
+    add_argument!(g, "--nav-pen", metavar = "PEN", help = "default pen for the navigation tracks [1p,black]")
 
     g = add_argument_group(p, "GMT defaults")
     add_argument!(g, "--gmt-default", action = :append, default = String[], metavar = "PARAM/VALUE", help = "override a GMT default (repeatable)")
@@ -177,6 +181,26 @@ function parse_xy_overlay(spec::AbstractString)::misc.XYOverlayEntry
         file = file, symbol = styles["symbol"], fill = styles["fill"],
         segment = "N", segchar = ">", pen = styles["pen"],
     )
+end
+
+
+"""Split "DATALIST[:pen=..][:format=..]" into (datalist, pen, format).
+Only trailing ":pen=" / ":format=" fields are taken as styles, so a
+datalist path that itself contains ":" is left whole."""
+function parse_nav_file(spec::AbstractString)
+    styles = Dict{String,Union{Nothing,String}}("pen" => nothing, "format" => nothing)
+    parts = String.(split(spec, ":"))
+    while length(parts) > 1
+        idx = findfirst('=', parts[end])
+        idx === nothing && break
+        key, value = parts[end][1:prevind(parts[end], idx)], parts[end][nextind(parts[end], idx):end]
+        haskey(styles, key) || break
+        styles[key] === nothing && (styles[key] = value)
+        pop!(parts)
+    end
+    datalist = join(parts, ":")
+    isempty(datalist) && throw(ArgumentError("no datalist given in --nav-file $(repr(spec))"))
+    return datalist, styles["pen"], styles["format"]
 end
 
 
@@ -340,12 +364,13 @@ function main(argv = ARGS)::Int
         )
     end
 
-    navigation = nothing
-    if _t(args[:nav_file])
-        swathformat = misc.resolve_swath_format(args[:nav_file], args[:nav_format])
+    navigation = misc.NavigationOptions[]
+    for spec in args[:nav_file]
+        datalist, pen, fmt = parse_nav_file(spec)
+        swathformat = misc.resolve_swath_format(datalist, _t(fmt) ? fmt : args[:nav_format])
         nav = misc.NavigationOptions(
-            swathnavdatalist = args[:nav_file], swathformat = swathformat,
-            navigation_control = args[:nav_ticks], nav_pen = args[:nav_pen],
+            swathnavdatalist = datalist, swathformat = swathformat,
+            navigation_control = args[:nav_ticks], nav_pen = _t(pen) ? pen : args[:nav_pen],
         )
         if _t(args[:ping_ticks])
             pparts = split(args[:ping_ticks], "/")
@@ -354,7 +379,7 @@ function main(argv = ARGS)::Int
             nav.pingnumber_mode = true
             nav.pingnumber_tick, nav.pingnumber_annot, nav.pingnumber_tick_len = pyfloat(tick), pyfloat(annot), pyfloat(ticklen)
         end
-        navigation = misc.resolve_navigation_control(nav, true)
+        push!(navigation, misc.resolve_navigation_control(nav, true))
     end
 
     xy_entries = [parse_xy_overlay(spec) for spec in args[:xy_overlay]]

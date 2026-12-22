@@ -387,7 +387,7 @@ int GMT_mbset (void *V_API, int mode, void *args) {
 
 		for (i = 0; i < Ctrl->P.pargc; i++) {
 			if (strncmp(pargv[i], "OUTFILE", 7) == 0) {
-				nscan = sscanf(pargv[i], "OUTFILE:%1023s", process.mbp_ofile);
+				nscan = sscanf(pargv[i], "OUTFILE: %1023[^\r\n]", process.mbp_ofile);
 				if (nscan == 1)
 					process.mbp_ofile_specified = MB_YES;
 				else {
@@ -410,7 +410,7 @@ int GMT_mbset (void *V_API, int mode, void *args) {
 				}
 			}
 			else if (strncmp(pargv[i], "NAVFILE", 7) == 0) {
-				sscanf(pargv[i], "NAVFILE:%1023s", process.mbp_navfile);
+				sscanf(pargv[i], "NAVFILE: %1023[^\r\n]", process.mbp_navfile);
 				if (is_explicit == MB_NO) {
 					process.mbp_nav_mode = MBP_NAV_ON;
 					process.mbp_nav_heading = MBP_NAV_ON;
@@ -469,7 +469,7 @@ int GMT_mbset (void *V_API, int mode, void *args) {
 					process.mbp_navadjfile[0] = '\0';
 			}
 			else if (strncmp(pargv[i], "NAVADJFILE", 10) == 0) {
-				sscanf(pargv[i], "NAVADJFILE:%1023s", process.mbp_navadjfile);
+				sscanf(pargv[i], "NAVADJFILE: %1023[^\r\n]", process.mbp_navadjfile);
 				if (is_explicit == MB_NO)
 					process.mbp_navadj_mode = MBP_NAVADJ_LLZ;
 			}
@@ -481,7 +481,7 @@ int GMT_mbset (void *V_API, int mode, void *args) {
 					process.mbp_attitudefile[0] = '\0';
 			}
 			else if (strncmp(pargv[i], "ATTITUDEFILE", 12) == 0) {
-				sscanf(pargv[i], "ATTITUDEFILE:%1023s", process.mbp_attitudefile);
+				sscanf(pargv[i], "ATTITUDEFILE: %1023[^\r\n]", process.mbp_attitudefile);
 				if (is_explicit == MB_NO)
 					process.mbp_attitude_mode = MBP_ATTITUDE_ON;
 			}
@@ -498,12 +498,12 @@ int GMT_mbset (void *V_API, int mode, void *args) {
 					process.mbp_sensordepthfile[0] = '\0';
 			}
 			else if (strncmp(pargv[i], "SENSORDEPTHFILE", 15) == 0) {
-				sscanf(pargv[i], "SENSORDEPTHFILE:%1023s", process.mbp_sensordepthfile);
+				sscanf(pargv[i], "SENSORDEPTHFILE: %1023[^\r\n]", process.mbp_sensordepthfile);
 				if (is_explicit == MB_NO)
 					process.mbp_sensordepth_mode = MBP_SENSORDEPTH_ON;
 			}
 			else if (strncmp(pargv[i], "SONARDEPTHFILE", 14) == 0) {
-				sscanf(pargv[i], "SONARDEPTHFILE:%1023s", process.mbp_sensordepthfile);
+				sscanf(pargv[i], "SONARDEPTHFILE: %1023[^\r\n]", process.mbp_sensordepthfile);
 				if (is_explicit == MB_NO)
 					process.mbp_sensordepth_mode = MBP_SENSORDEPTH_ON;
 			}
@@ -602,7 +602,7 @@ int GMT_mbset (void *V_API, int mode, void *args) {
 					process.mbp_editfile[0] = '\0';
 			}
 			else if (strncmp(pargv[i], "EDITSAVEFILE", 12) == 0) {
-				sscanf(pargv[i], "EDITSAVEFILE:%1023s", process.mbp_editfile);
+				sscanf(pargv[i], "EDITSAVEFILE: %1023[^\r\n]", process.mbp_editfile);
 				if (is_explicit == MB_NO)
 					process.mbp_edit_mode = MBP_EDIT_ON;
 			}
@@ -614,7 +614,7 @@ int GMT_mbset (void *V_API, int mode, void *args) {
 					process.mbp_svpfile[0] = '\0';
 			}
 			else if (strncmp(pargv[i], "SVPFILE", 7) == 0) {
-				sscanf(pargv[i], "SVPFILE:%1023s", process.mbp_svpfile);
+				sscanf(pargv[i], "SVPFILE: %1023[^\r\n]", process.mbp_svpfile);
 				if (is_explicit == MB_NO)
 					process.mbp_svp_mode = MBP_SVP_ON;
 			}
@@ -638,7 +638,7 @@ int GMT_mbset (void *V_API, int mode, void *args) {
 					process.mbp_staticfile[0] = '\0';
 			}
 			else if (strncmp(pargv[i], "STATICFILE", 10) == 0) {
-				sscanf(pargv[i], "STATICFILE:%1023s", process.mbp_staticfile);
+				sscanf(pargv[i], "STATICFILE: %1023[^\r\n]", process.mbp_staticfile);
 				if (is_explicit == MB_NO)
 					process.mbp_static_mode = MBP_STATIC_BEAM_ON;
 			}
@@ -750,7 +750,7 @@ int GMT_mbset (void *V_API, int mode, void *args) {
 					process.mbp_tidefile[0] = '\0';
 			}
 			else if (strncmp(pargv[i], "TIDEFILE", 8) == 0) {
-				sscanf(pargv[i], "TIDEFILE:%1023s", process.mbp_tidefile);
+				sscanf(pargv[i], "TIDEFILE: %1023[^\r\n]", process.mbp_tidefile);
 				if (is_explicit == MB_NO)
 					process.mbp_tide_mode = MBP_TIDE_ON;
 			}
@@ -762,7 +762,7 @@ int GMT_mbset (void *V_API, int mode, void *args) {
 					process.mbp_ampcorrfile[0] = '\0';
 			}
 			else if (strncmp(pargv[i], "AMPCORRFILE", 11) == 0) {
-				sscanf(pargv[i], "AMPCORRFILE:%1023s", process.mbp_ampcorrfile);
+				sscanf(pargv[i], "AMPCORRFILE: %1023[^\r\n]", process.mbp_ampcorrfile);
 				if (is_explicit == MB_NO)
 					process.mbp_ampcorr_mode = MBP_AMPCORR_ON;
 			}
@@ -770,19 +770,28 @@ int GMT_mbset (void *V_API, int mode, void *args) {
 				sscanf(pargv[i], "AMPCORRTYPE:%d", &process.mbp_ampcorr_type);
 			else if (strncmp(pargv[i], "AMPCORRSYMMETRY", 15) == 0)
 				sscanf(pargv[i], "AMPCORRSYMMETRY:%d", &process.mbp_ampcorr_symmetry);
+			else if (strncmp(pargv[i], "AMPCORRREFERENCE", 16) == 0) {
+				sscanf(pargv[i], "AMPCORRREFERENCE:%lf/%lf", &process.mbp_ampcorr_refmin, &process.mbp_ampcorr_refmax);
+				if (process.mbp_ampcorr_refmax <= process.mbp_ampcorr_refmin)
+					process.mbp_ampcorr_refmin = process.mbp_ampcorr_refmax = 0.0;
+			}
+			else if (strncmp(pargv[i], "AMPCORRTHEMEFILE", 16) == 0) {
+				if (sscanf(pargv[i], "AMPCORRTHEMEFILE: %1023[^\r\n]", process.mbp_ampcorr_themefile) != 1)
+					process.mbp_ampcorr_themefile[0] = '\0';
+			}
 			else if (strncmp(pargv[i], "AMPCORRANGLE", 12) == 0)
 				sscanf(pargv[i], "AMPCORRANGLE:%lf", &process.mbp_ampcorr_angle);
 			else if (strncmp(pargv[i], "AMPCORRSLOPE", 12) == 0)
 				sscanf(pargv[i], "AMPCORRSLOPE:%d", &process.mbp_ampcorr_slope);
 			else if (strncmp(pargv[i], "AMPSSCORRTOPOFILE", 17) == 0)
-				sscanf(pargv[i], "AMPSSCORRTOPOFILE:%1023s", process.mbp_ampsscorr_topofile);
+				sscanf(pargv[i], "AMPSSCORRTOPOFILE: %1023[^\r\n]", process.mbp_ampsscorr_topofile);
 			else if (strncmp(pargv[i], "SSCORRMODE", 10) == 0) {
 				sscanf(pargv[i], "SSCORRMODE:%d", &process.mbp_sscorr_mode);
 				if (is_explicit == MB_NO && process.mbp_sscorr_mode == MBP_SSCORR_OFF)
 					process.mbp_sscorrfile[0] = '\0';
 			}
 			else if (strncmp(pargv[i], "SSCORRFILE", 10) == 0) {
-				sscanf(pargv[i], "SSCORRFILE:%1023s", process.mbp_sscorrfile);
+				sscanf(pargv[i], "SSCORRFILE: %1023[^\r\n]", process.mbp_sscorrfile);
 				if (is_explicit == MB_NO)
 					process.mbp_sscorr_mode = MBP_SSCORR_ON;
 			}
@@ -790,12 +799,45 @@ int GMT_mbset (void *V_API, int mode, void *args) {
 				sscanf(pargv[i], "SSCORRTYPE:%d", &process.mbp_sscorr_type);
 			else if (strncmp(pargv[i], "SSCORRSYMMETRY", 14) == 0)
 				sscanf(pargv[i], "SSCORRSYMMETRY:%d", &process.mbp_sscorr_symmetry);
+			else if (strncmp(pargv[i], "SSCORRREFERENCE", 15) == 0) {
+				sscanf(pargv[i], "SSCORRREFERENCE:%lf/%lf", &process.mbp_sscorr_refmin, &process.mbp_sscorr_refmax);
+				if (process.mbp_sscorr_refmax <= process.mbp_sscorr_refmin)
+					process.mbp_sscorr_refmin = process.mbp_sscorr_refmax = 0.0;
+			}
+			else if (strncmp(pargv[i], "SSCORRTHEMEFILE", 15) == 0) {
+				if (sscanf(pargv[i], "SSCORRTHEMEFILE: %1023[^\r\n]", process.mbp_sscorr_themefile) != 1)
+					process.mbp_sscorr_themefile[0] = '\0';
+			}
 			else if (strncmp(pargv[i], "SSCORRANGLE", 11) == 0)
 				sscanf(pargv[i], "SSCORRANGLE:%lf", &process.mbp_sscorr_angle);
 			else if (strncmp(pargv[i], "SSCORRSLOPE", 11) == 0)
 				sscanf(pargv[i], "SSCORRSLOPE:%d", &process.mbp_sscorr_slope);
 			else if (strncmp(pargv[i], "AMPSSCORRTOPOFILE", 17) == 0)
-				sscanf(pargv[i], "AMPSSCORRTOPOFILE:%1023s", process.mbp_ampsscorr_topofile);
+				sscanf(pargv[i], "AMPSSCORRTOPOFILE: %1023[^\r\n]", process.mbp_ampsscorr_topofile);
+			else if (strncmp(pargv[i], "BSLEVELMODE", 11) == 0)
+				sscanf(pargv[i], "BSLEVELMODE:%d", &process.mbp_bslevel_mode);
+			else if (strncmp(pargv[i], "BSLEVELSLOPE", 12) == 0)
+				sscanf(pargv[i], "BSLEVELSLOPE:%d", &process.mbp_bslevel_slope);
+			else if (strncmp(pargv[i], "BSLEVELLAMBERT", 14) == 0)
+				sscanf(pargv[i], "BSLEVELLAMBERT:%d", &process.mbp_bslevel_lambert);
+			/* BSLEVELABSORPTION is a prefix of BSLEVELABSORPTIONFILE: check the longer first */
+			else if (strncmp(pargv[i], "BSLEVELABSORPTIONFILE", 21) == 0) {
+				sscanf(pargv[i], "BSLEVELABSORPTIONFILE: %1023[^\r\n]", process.mbp_bslevel_absorptionfile);
+				if (is_explicit == MB_NO)
+					process.mbp_bslevel_absorption = MBP_BSLEVEL_ON;
+			}
+			else if (strncmp(pargv[i], "BSLEVELABSORPTION", 17) == 0)
+				sscanf(pargv[i], "BSLEVELABSORPTION:%d", &process.mbp_bslevel_absorption);
+			else if (strncmp(pargv[i], "BSPATTERNMODE", 13) == 0)
+				sscanf(pargv[i], "BSPATTERNMODE:%d", &process.mbp_bspattern_mode);
+			else if (strncmp(pargv[i], "BSPATTERNFILE", 13) == 0) {
+				sscanf(pargv[i], "BSPATTERNFILE: %1023[^\r\n]", process.mbp_bspattern_file);
+				if (is_explicit == MB_NO)
+					process.mbp_bspattern_mode = MBP_BSPATTERN_ON;
+			}
+			else if (strncmp(pargv[i], "BSLEVELBEAMWIDTH", 16) == 0)
+				sscanf(pargv[i], "BSLEVELBEAMWIDTH:%lf/%lf", &process.mbp_bslevel_beamwidth_along,
+				       &process.mbp_bslevel_beamwidth_across);
 			else if (strncmp(pargv[i], "SSRECALCMODE", 12) == 0)
 				sscanf(pargv[i], "SSRECALCMODE:%d", &process.mbp_ssrecalc_mode);
 			else if (strncmp(pargv[i], "SSPIXELSIZE", 11) == 0)
@@ -1103,6 +1145,8 @@ int GMT_mbset (void *V_API, int mode, void *args) {
 			if (process.mbp_ampcorr_mode == MBP_SSCORR_ON) {
 				GMT_Report(API, GMT_MSG_NORMAL, "  Amplitude vs grazing angle corrections applied to amplitudes.\n");
 				GMT_Report(API, GMT_MSG_NORMAL, "  Amplitude correction file:      %s m\n", process.mbp_ampcorrfile);
+				if (strlen(process.mbp_ampcorr_themefile) > 0)
+					GMT_Report(API, GMT_MSG_NORMAL, "  Theme correction file:         %s\n", process.mbp_ampcorr_themefile);
 				if (process.mbp_ampcorr_type == MBP_AMPCORR_SUBTRACTION)
 					GMT_Report(API, GMT_MSG_NORMAL, "  Amplitude correction by subtraction (dB scale)\n");
 				else
@@ -1112,6 +1156,9 @@ int GMT_mbset (void *V_API, int mode, void *args) {
 				else
 					GMT_Report(API, GMT_MSG_NORMAL, "  AVGA tables allowed to be asymmetric\n");
 				GMT_Report(API, GMT_MSG_NORMAL, "  Reference grazing angle:       %f deg\n", process.mbp_ampcorr_angle);
+				if (process.mbp_ampcorr_refmax > process.mbp_ampcorr_refmin)
+					GMT_Report(API, GMT_MSG_NORMAL, "  Reference interval (used):     %f to %f deg\n",
+					           process.mbp_ampcorr_refmin, process.mbp_ampcorr_refmax);
 				if (process.mbp_ampcorr_slope == MBP_AMPCORR_IGNORESLOPE)
 					GMT_Report(API, GMT_MSG_NORMAL, "  Amplitude correction ignores seafloor slope\n");
 				else if (process.mbp_ampcorr_slope == MBP_AMPCORR_USESLOPE)
@@ -1128,6 +1175,8 @@ int GMT_mbset (void *V_API, int mode, void *args) {
 			if (process.mbp_sscorr_mode == MBP_SSCORR_ON) {
 				GMT_Report(API, GMT_MSG_NORMAL, "  Amplitude vs grazing angle corrections applied to sidescan.\n");
 				GMT_Report(API, GMT_MSG_NORMAL, "  Sidescan correction file:      %s m\n", process.mbp_sscorrfile);
+				if (strlen(process.mbp_sscorr_themefile) > 0)
+					GMT_Report(API, GMT_MSG_NORMAL, "  Theme correction file:         %s\n", process.mbp_sscorr_themefile);
 				if (process.mbp_sscorr_type == MBP_SSCORR_SUBTRACTION)
 					GMT_Report(API, GMT_MSG_NORMAL, "  Sidescan correction by subtraction (dB scale)\n");
 				else
@@ -1137,6 +1186,9 @@ int GMT_mbset (void *V_API, int mode, void *args) {
 				else
 					GMT_Report(API, GMT_MSG_NORMAL, "  AVGA tables allowed to be asymmetric\n");
 				GMT_Report(API, GMT_MSG_NORMAL, "  Reference grazing angle:       %f deg\n", process.mbp_sscorr_angle);
+				if (process.mbp_sscorr_refmax > process.mbp_sscorr_refmin)
+					GMT_Report(API, GMT_MSG_NORMAL, "  Reference interval (used):     %f to %f deg\n",
+					           process.mbp_sscorr_refmin, process.mbp_sscorr_refmax);
 				if (process.mbp_sscorr_slope == MBP_SSCORR_IGNORESLOPE)
 					GMT_Report(API, GMT_MSG_NORMAL, "  Sidescan correction ignores seafloor slope\n");
 				else if (process.mbp_ampcorr_slope == MBP_SSCORR_USESLOPE)
@@ -1148,6 +1200,24 @@ int GMT_mbset (void *V_API, int mode, void *args) {
 			}
 			else
 				GMT_Report(API, GMT_MSG_NORMAL, "  Sidescan correction off.\n");
+
+			if (process.mbp_bslevel_mode == MBP_BSLEVEL_ON) {
+				GMT_Report(API, GMT_MSG_NORMAL, "\nBackscatter Level Reduction:\n");
+				GMT_Report(API, GMT_MSG_NORMAL, "  Amplitude and sidescan reduced to backscattering strength.\n");
+				GMT_Report(API, GMT_MSG_NORMAL, "  Seafloor slope mode:       %d\n", process.mbp_bslevel_slope);
+				GMT_Report(API, GMT_MSG_NORMAL, "  Beamwidths along/across:   %f/%f degrees (0: from the data)\n",
+				           process.mbp_bslevel_beamwidth_along, process.mbp_bslevel_beamwidth_across);
+				GMT_Report(API, GMT_MSG_NORMAL, "  Sonar Lambert flattening removed: %s\n", process.mbp_bslevel_lambert == MBP_BSLEVEL_ON ? "yes" : "no");
+				if (process.mbp_bslevel_absorption == MBP_BSLEVEL_ON)
+					GMT_Report(API, GMT_MSG_NORMAL, "  Absorption from CTD cast:  %s\n", process.mbp_bslevel_absorptionfile);
+				else
+					GMT_Report(API, GMT_MSG_NORMAL, "  Absorption:                as logged by the sonar\n");
+			}
+
+			if (process.mbp_bspattern_mode == MBP_BSPATTERN_ON) {
+				GMT_Report(API, GMT_MSG_NORMAL, "\nBackscatter Beam Pattern Calibration:\n");
+				GMT_Report(API, GMT_MSG_NORMAL, "  Beam pattern table file:   %s\n", process.mbp_bspattern_file);
+			}
 
 			GMT_Report(API, GMT_MSG_NORMAL, "\nSidescan Recalculation:\n");
 			if (process.mbp_ssrecalc_mode == MBP_SSRECALC_ON)

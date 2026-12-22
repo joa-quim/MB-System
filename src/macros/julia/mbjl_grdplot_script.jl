@@ -94,7 +94,7 @@ using ..MbjlMisc: ContourOptions, CoastOptions, NavigationOptions, XYOverlayEntr
 
 export PAGE_ANOT_FONT, PAGE_HEADER_FONT, PAGE_GMT_NAME, baseline_gmt_defaults,
        write_cpt_file, ShadeOptions, resolve_shade_defaults, ScriptOptions,
-       generate_script, generate_and_write
+       generate_script, generate_and_write, gmt_figure_formats, ps_from_eps_lines
 
 # mbm_grdplot's own approximation of pi (mbm_grdplot line ~87: "$DTR =
 # 3.1415926 / 180.0"), not Julia's pi -- kept for parity with its exact
@@ -400,7 +400,9 @@ Base.@kwdef mutable struct ScriptOptions
                                                        # (mbm_grdplot line ~1932-1934)
     contour_file::Union{Nothing,String} = nothing      # grid to contour; defaults to `grid` if contour is set
     coast::Union{Nothing,CoastOptions} = nothing
-    navigation::Union{Nothing,NavigationOptions} = nothing   # requires .swathnavdatalist; see generate_script()
+    navigation::Union{Nothing,NavigationOptions,Vector{NavigationOptions}} = nothing
+                                                       # one, or a list of several, each plotted by its own
+                                                       # gmt mbcontour call; needs .swathnavdatalist (see generate_script())
     xy_entries::Vector{XYOverlayEntry} = XYOverlayEntry[]
     text_labels::Vector{String} = String[]             # raw "tx/ty/tsize/tangle/font/just/txt"
 
@@ -475,6 +477,9 @@ function generate_script(opts::ScriptOptions)::String
     r = "-R$(lay.region)"
     cptfile = _truthy(opts.cpt_file) ? opts.cpt_file : "$(opts.root).cpt"
 
+    # ps is made as eps and renamed after gmt end; see gmt_figure_formats()
+    figure_formats, ps_from_eps = gmt_figure_formats(opts.output_format)
+
     lines = String[
         "#!/usr/bin/env bash",
         "#",
@@ -483,7 +488,7 @@ function generate_script(opts::ScriptOptions)::String
         "#",
         "set -e",
         "",
-        "gmt begin $(opts.root) $(opts.output_format)",
+        "gmt begin $(opts.root) $(figure_formats)",
         "",
     ]
 
@@ -491,7 +496,7 @@ function generate_script(opts::ScriptOptions)::String
         # sets the final raster's own resolution (the psconvert-equivalent
         # -E<dpi>, not grdimage's own -E<dpi> below); see
         # ScriptOptions.dpi's docstring and gmt figure's "psconvertoptions".
-        push!(lines, "gmt figure $(opts.root) $(opts.output_format) E$(opts.dpi)")
+        push!(lines, "gmt figure $(opts.root) $(figure_formats) E$(opts.dpi)")
         push!(lines, "")
     end
 
@@ -716,20 +721,23 @@ function generate_script(opts::ScriptOptions)::String
         push!(lines, "")
     end
 
-    if opts.navigation !== nothing && _truthy(opts.navigation.swathnavdatalist)
+    navigations = opts.navigation === nothing ? NavigationOptions[] :
+                  opts.navigation isa NavigationOptions ? [opts.navigation] : opts.navigation
+    for nav in navigations
+        _truthy(nav.swathnavdatalist) || continue
         # Port of the swath nav plot (mbm_grdplot lines ~2900-2940): the
         # ship track, tick/date annotations, filename label, and
         # ping-number annotations are all handled by MB-System's own
         # `gmt mbcontour` GMT supplement module, not built up here from
-        # primitive psxy-style calls. `opts.navigation.swathformat` must
-        # already be resolved to a concrete value (see
+        # primitive psxy-style calls. Each datalist gets its own call, so
+        # each can have its own pen. `nav.swathformat` must already be
+        # resolved to a concrete value (see
         # MbjlMisc.resolve_swath_format()) and navigation_control/
         # pingnumber_control already normalized (see
         # MbjlMisc.resolve_navigation_control()) -- this function
         # only assembles the command line, matching generate_script()'s
         # no-filesystem-access contract.
-        nav = opts.navigation
-        nparts = ["gmt mbcontour -F$(pystr(nav.swathformat)) -I$(nav.swathnavdatalist) $j $r"]
+        nparts = ["gmt mbcontour -F$(pystr(nav.swathformat)) -I$(shquote(nav.swathnavdatalist)) $j $r"]
         if nav.navigation_mode
             push!(nparts, "-D$(pystr(nav.navigation_control))")
         end
@@ -742,12 +750,9 @@ function generate_script(opts::ScriptOptions)::String
             push!(nparts, "-M$(pystr(nav.pingnumber_control))")
         end
         if _truthy(nav.nav_pen)
-            # NOTE: mbm_grdplot's own comment on this flag (line ~2936-2938):
-            # mbcontour does not actually use standard GMT pen attributes
-            # for the track line, setting PostScript pen state directly
-            # instead -- so -W here is reproduced for parity but is
-            # documented upstream as not working.
-            push!(nparts, "-W$(nav.nav_pen)")
+            # mbcontour draws the track line and its time ticks with
+            # this pen (width, color, style).
+            push!(nparts, "-W$(shquote(nav.nav_pen))")
         end
         push!(lines, join(nparts, " "))
         push!(lines, "")
@@ -805,7 +810,38 @@ function generate_script(opts::ScriptOptions)::String
 
     push!(lines, "gmt end")
     push!(lines, "")
+    append!(lines, ps_from_eps_lines(ps_from_eps, opts.root))
     return join(lines, "\n")
+end
+
+
+"""Return (formats for gmt begin/figure, command that turns the EPS
+output into <root>.ps, or nothing when ps was not requested).
+
+In modern mode GMT does not crop ps output: it is written on the
+PS_MEDIA page (letter by default), so any part of a larger plot that
+falls outside that page is lost. eps is cropped to the plotted content
+like the raster formats, and an EPS file is valid PostScript, so a
+requested ps is made as eps and moved (or copied, if eps was also
+requested) to <root>.ps after gmt end."""
+function gmt_figure_formats(output_format::AbstractString)
+    formats = String.(split(output_format, ","; keepempty = false))
+    "ps" in formats || return String(output_format), nothing
+    mapped = unique(f == "ps" ? "eps" : f for f in formats)
+    return join(mapped, ","), ("eps" in formats ? "cp -f" : "mv -f")
+end
+
+
+"""The script lines that save the cropped EPS output as <root>.ps, with
+the command given by gmt_figure_formats() (none for `nothing`)."""
+function ps_from_eps_lines(command::Union{Nothing,AbstractString}, root::AbstractString)::Vector{String}
+    command === nothing && return String[]
+    return [
+        "# GMT does not crop ps output to the plot, so the cropped eps",
+        "# output (also valid PostScript) is saved as the ps file",
+        "$command $root.eps $root.ps",
+        "",
+    ]
 end
 
 

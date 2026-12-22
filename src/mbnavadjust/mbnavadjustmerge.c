@@ -48,6 +48,49 @@
 #include "mb_define.h"
 #include "mb_process.h"
 #include "mb_status.h"
+
+/* One shell word for system(): the text quoted, or the text itself if it
+   cannot be quoted (as before quoting was added) */
+static const char *shell_word(const char *text, char *out, size_t size) {
+  return mb_shell_quote(text, out, size) != NULL ? out : text;
+}
+
+#ifdef _WIN32
+/* The mv and cat of the log files below, which cmd.exe does not have */
+static void log_move(const char *dir) {
+  mb_pathplusplus from = "";
+  mb_pathplusplus to = "";
+  snprintf(from, sizeof(from), "%s/log.txt", dir);
+  snprintf(to, sizeof(to), "%s/logorg.txt", dir);
+  remove(to);
+  if (rename(from, to) != 0)
+    fprintf(stderr, "Unable to rename %s to %s\n", from, to);
+}
+
+static void log_concatenate(const char *dir_first, const char *dir) {
+  mb_pathplusplus path = "";
+  snprintf(path, sizeof(path), "%s/log.txt", dir);
+  FILE *ofp = fopen(path, "wb");
+  if (ofp == NULL) {
+    fprintf(stderr, "Unable to open %s\n", path);
+    return;
+  }
+  for (int i = 0; i < 2; i++) {
+    snprintf(path, sizeof(path), i == 0 ? "%s/log.txt" : "%s/logorg.txt", i == 0 ? dir_first : dir);
+    FILE *ifp = fopen(path, "rb");
+    if (ifp == NULL) {
+      fprintf(stderr, "Unable to open %s\n", path);
+      continue;
+    }
+    char block[4096];
+    size_t n;
+    while ((n = fread(block, 1, sizeof(block), ifp)) > 0)
+      fwrite(block, 1, n, ofp);
+    fclose(ifp);
+  }
+  fclose(ofp);
+}
+#endif
 #include "mbnavadjust_io.h"
 #include "mbnavadjust_core.h"
 
@@ -2238,18 +2281,31 @@ int main(int argc, char **argv) {
 
     /* now concatenate the log.txt from the input project with the log.txt for the new output project */
     // fprintf(stderr, "Executing in shell: %s\n", command);
+#ifdef _WIN32
+    log_move(project_output.datadir);
+#else
     {
       mb_command command = "";
-      sprintf(command, "mv %s/log.txt %s/logorg.txt", project_output.datadir, project_output.datadir);
+      char qout[2 * MB_PATH_MAXLINE + 2];
+      const char *outdir = shell_word(project_output.datadir, qout, sizeof(qout));
+      snprintf(command, sizeof(command), "mv %s/log.txt %s/logorg.txt", outdir, outdir);
       /* int shellstatus = */ system(command);
     }
+#endif
     // fprintf(stderr, "Executing in shell: %s\n", command);
+#ifdef _WIN32
+    log_concatenate(project_inputbase.datadir, project_output.datadir);
+#else
     {
       mb_command command = "";
-      sprintf(command, "cat %s/log.txt %s/logorg.txt > %s/log.txt", project_inputbase.datadir, project_output.datadir,
-              project_output.datadir);
+      char qin[2 * MB_PATH_MAXLINE + 2];
+      char qout[2 * MB_PATH_MAXLINE + 2];
+      const char *outdir = shell_word(project_output.datadir, qout, sizeof(qout));
+      snprintf(command, sizeof(command), "cat %s/log.txt %s/logorg.txt > %s/log.txt", shell_word(project_inputbase.datadir, qin, sizeof(qin)),
+               outdir, outdir);
       /* int shellstatus = */ system(command);
     }
+#endif
 
     /* now fix the data file paths to be relative to the new project location */
     for (int i = 0; i < project_output.num_files; i++) {
@@ -2513,13 +2569,20 @@ int main(int argc, char **argv) {
     }
 
     /* now concatenate the log.txt from the inputadd project with the log.txt for the new output project */
+#ifdef _WIN32
+    log_concatenate(project_inputadd.datadir, project_output.datadir);
+#else
     {
       mb_command command = "";
-      sprintf(command, "cat %s/log.txt %s/logorg.txt > %s/log.txt", project_inputadd.datadir, project_output.datadir,
-              project_output.datadir);
+      char qin[2 * MB_PATH_MAXLINE + 2];
+      char qout[2 * MB_PATH_MAXLINE + 2];
+      const char *outdir = shell_word(project_output.datadir, qout, sizeof(qout));
+      snprintf(command, sizeof(command), "cat %s/log.txt %s/logorg.txt > %s/log.txt", shell_word(project_inputadd.datadir, qin, sizeof(qin)),
+               outdir, outdir);
       // fprintf(stderr, "Executing in shell: %s\n", command);
       /* int shellstatus = */ system(command);
     }
+#endif
 
     /* now fix the data file paths to be relative to the new project location */
     for (int i = 0; i < project_inputadd.num_files; i++) {
@@ -4436,9 +4499,11 @@ int main(int argc, char **argv) {
         }
          else if (stat(file->path, &file_status) == 0 && (file_status.st_mode & S_IFMT) != S_IFDIR
                       && file_status.st_size > 0) {
-          mb_pathplusplus command;
-          sprintf(command, "mblist -I %s -OtMXYHScRPr=X=Y+X+Y > %s/nvs_%4.4d.mb166",
-                  file->path, project_output.datadir, ifile);
+          mb_command command;
+          char qfile[2 * MB_PATH_MAXLINE + 2];
+          char qout[2 * MB_PATH_MAXLINE + 2];
+          snprintf(command, sizeof(command), "mblist -I %s -OtMXYHScRPr=X=Y+X+Y > %s/nvs_%4.4d.mb166",
+                   shell_word(file->path, qfile, sizeof(qfile)), shell_word(project_output.datadir, qout, sizeof(qout)), ifile);
           fprintf(stderr, "Executing in shell: %s\n", command);
           /* int shellstatus = */ system(command);
         }
@@ -5170,11 +5235,17 @@ int main(int argc, char **argv) {
         }
         fclose(tfp);
       }
-      sprintf(filename, "cd %s/%s.dir ; mbdatalist -Idatalist.mb-1 -O -Z -V", project_output.path, project_output.name);
-      /* int shellstatus = */ system(filename);
+      {
+        mb_pathplusplus dir = "";
+        char qdir[2 * MB_PATHPLUSPLUS_MAXLINE + 2];
+        mb_command command = "";
+        snprintf(dir, sizeof(dir), "%s/%s.dir", project_output.path, project_output.name);
+        snprintf(command, sizeof(command), MBNA_SHELL_CD "mbdatalist -Idatalist.mb-1 -O -Z -V", shell_word(dir, qdir, sizeof(qdir)));
+        /* int shellstatus = */ system(command);
+      }
       sprintf(filename, "%s/%s.dir/mbgrid.cmd", project_output.path, project_output.name);
       if ((tfp = fopen(filename, "w")) != NULL) {
-          fprintf(tfp, "mbgrid -I datalistp.mb-1 \\\n\t-A2 -F5 -N -C2 \\\n\t-O ProjectTopo\n\n");
+          fprintf(tfp, "mbgrid -I datalistp.mb-1 " MBNA_SHELL_CONTINUE "-A2 -F5 -N -C2 " MBNA_SHELL_CONTINUE "-O ProjectTopo\n\n");
           fclose(tfp);
       }
     }

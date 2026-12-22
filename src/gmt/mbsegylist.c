@@ -332,7 +332,7 @@ int GMT_mbsegylist(void *V_API, int mode, void *args) {
 				break;
 			case 'I':
 			case 'i':
-				sscanf(opt->arg, "%1023s", file);
+				snprintf(file, sizeof(file), "%s", opt->arg);
 				break;
 			case 'L':
 			case 'l':

@@ -47,6 +47,12 @@
 #include "mb_segy.h"
 #include "mb_status.h"
 
+/* One shell word for system() or popen(): the text quoted, or the text itself
+   if it cannot be quoted (as before quoting was added) */
+static const char *shell_word(const char *text, char *out, size_t size) {
+  return mb_shell_quote(text, out, size) != nullptr ? out : text;
+}
+
 int mbes_generateplots(int verbose, FILE *sfp, char *output_root, char *segy_suffix, int sampleformat, 
                         double startlon, double endlon, double startlat, double endlat,
                         double xscale, double yscale, int nwrite, int nshotmax,
@@ -178,7 +184,7 @@ int main(int argc, char **argv) {
           help = true;
         }
         else if (strcmp("input", options[option_index].name) == 0) {
-          sscanf(optarg, "%1023s", read_file);
+          snprintf(read_file, sizeof(read_file), "%s", optarg);
         }
         else if (strcmp("output", options[option_index].name) == 0) {
           mb_path tmpstr;
@@ -202,7 +208,7 @@ int main(int argc, char **argv) {
           sscanf(optarg, "%lf", &rangethreshold);
         }
         else if (strcmp("route", options[option_index].name) == 0) {
-          sscanf(optarg, "%1023s", route_file);
+          snprintf(route_file, sizeof(route_file), "%s", optarg);
           route_file_set = true;
         }
         else if (strcmp("sample-format", options[option_index].name) == 0) {
@@ -212,7 +218,7 @@ int main(int argc, char **argv) {
           sscanf(optarg, "%d/%1023s", &startline, lineroot);
         }
         else if (strcmp("time-list", options[option_index].name) == 0) {
-          sscanf(optarg, "%1023s", timelist_file);
+          snprintf(timelist_file, sizeof(timelist_file), "%s", optarg);
           timelist_file_set = true;
         }
         else if (strcmp("time-shift", options[option_index].name) == 0) {
@@ -246,7 +252,7 @@ int main(int argc, char **argv) {
         break;
       case 'I':
       case 'i':
-        sscanf(optarg, "%1023s", read_file);
+        snprintf(read_file, sizeof(read_file), "%s", optarg);
         break;
       case 'J':
       case 'j':
@@ -275,12 +281,12 @@ int main(int argc, char **argv) {
         break;
       case 'Q':
       case 'q':
-        sscanf(optarg, "%1023s", timelist_file);
+        snprintf(timelist_file, sizeof(timelist_file), "%s", optarg);
         timelist_file_set = true;
         break;
       case 'R':
       case 'r':
-        sscanf(optarg, "%1023s", route_file);
+        snprintf(route_file, sizeof(route_file), "%s", optarg);
         route_file_set = true;
         break;
       case 'S':
@@ -449,6 +455,7 @@ int main(int argc, char **argv) {
   int nplot = 0;
 
   mb_command command = {0};
+  char qpath[2 * MB_PATH_MAXLINE + 2];
   mb_path scale = {0};
   double mtodeglon, mtodeglat;
   double headingdiff;
@@ -1519,7 +1526,7 @@ int main(int argc, char **argv) {
 
   /* close plotting script file */
   fclose(sfp);
-  snprintf(command, sizeof(command), "chmod +x %s", scriptfile);
+  snprintf(command, sizeof(command), "chmod +x %s", shell_word(scriptfile, qpath, sizeof(qpath)));
   /* const int shellstatus = */ system(command);
   // TODO(schwehr): Check the shellstatus
 
@@ -1558,6 +1565,8 @@ int mbes_generateplots(int verbose, FILE *sfp, char *output_root, char *segy_suf
 
   int status = MB_SUCCESS;
   mb_command command = {0};
+  char qroot[2 * MB_PATH_MAXLINE + 2];
+  const char *root = shell_word(output_root, qroot, sizeof(qroot));
   
   /* The maximum useful plot length is about nshotmax shots, so
       we break longer files up into multiple plots */
@@ -1572,19 +1581,19 @@ fprintf(stderr, "%s:%d:%s: nplot: %d seafloordepthminmax: %f %f \n", __FILE__, _
 
   /* use mbsegyinfo to generate sinf files */
   if (sampleformat == MB_SEGY_SAMPLEFORMAT_ANALYTIC) {
-    snprintf(command, sizeof(command), "mbsegyinfo -I %s_cor.%s -O", output_root, segy_suffix);
+    snprintf(command, sizeof(command), "mbsegyinfo -I %s_cor.%s -O", root, segy_suffix);
     fprintf(stderr, "Executing: %s\n", command);
     int shellstatus = system(command);
     if (shellstatus != 0) {
       fprintf(stderr, "\nSomething went wrong executing:\n\t%s\n", command);
     }
-    snprintf(command, sizeof(command), "mbsegyinfo -I %s_hil.%s -O", output_root, segy_suffix);
+    snprintf(command, sizeof(command), "mbsegyinfo -I %s_hil.%s -O", root, segy_suffix);
     fprintf(stderr, "Executing: %s\n", command);
     shellstatus = system(command);
     if (shellstatus != 0) {
       fprintf(stderr, "\nSomething went wrong executing:\n\t%s\n", command);
     }
-    snprintf(command, sizeof(command), "mbsegyinfo -I %s_env.%s -O", output_root, segy_suffix);
+    snprintf(command, sizeof(command), "mbsegyinfo -I %s_env.%s -O", root, segy_suffix);
     fprintf(stderr, "Executing: %s\n", command);
     shellstatus = system(command);
     if (shellstatus != 0) {
@@ -1592,7 +1601,7 @@ fprintf(stderr, "%s:%d:%s: nplot: %d seafloordepthminmax: %f %f \n", __FILE__, _
     }
   }
   else if (sampleformat == MB_SEGY_SAMPLEFORMAT_ENVELOPE) {
-    snprintf(command, sizeof(command), "mbsegyinfo -I %s_env.%s -O", output_root, segy_suffix);
+    snprintf(command, sizeof(command), "mbsegyinfo -I %s_env.%s -O", root, segy_suffix);
     fprintf(stderr, "Executing: %s\n", command);
     const int shellstatus = system(command);
     if (shellstatus != 0) {
@@ -1600,7 +1609,7 @@ fprintf(stderr, "%s:%d:%s: nplot: %d seafloordepthminmax: %f %f \n", __FILE__, _
     }
   }
   else /* if (sampleformat == MB_SEGY_SAMPLEFORMAT_TRACE) */ {
-    snprintf(command, sizeof(command), "mbsegyinfo -I %s.%s -O", output_root, segy_suffix);
+    snprintf(command, sizeof(command), "mbsegyinfo -I %s.%s -O", root, segy_suffix);
     fprintf(stderr, "Executing: %s\n", command);
     const int shellstatus = system(command);
     if (shellstatus != 0) {
@@ -1674,17 +1683,17 @@ fprintf(stderr, "%s:%d:%s: nplot: %d seafloordepthminmax: %f %f \n", __FILE__, _
       fprintf(sfp, "%s", command);
 
       snprintf(command, sizeof(command), "mbsegygrid -I %s_cor.%s \\\n\t-S0/%d/%d/%d/%d -T%.2f/%.2f \\\n\t-O %s_cor_%d_section\n",
-              output_root, segy_suffix, (startshot + i * nshotmax), std::min((startshot + (i + 1) * nshotmax - 1), endshot), 
-              1, 1, sweep, delay, output_root, i + 1);
+              root, segy_suffix, (startshot + i * nshotmax), std::min((startshot + (i + 1) * nshotmax - 1), endshot), 
+              1, 1, sweep, delay, root, i + 1);
       fprintf(sfp, "%s", command);
 
       snprintf(command, sizeof(command),
               "mbm_grdplot -I %s_cor_%d_section.grd \\\n\t%s -MGO2/2 -Z%s \\\n\t-Ba250/a0.05g0.05 -G1 "
               "%s -V \\\n\t-O %s_cor_%d_sectionplot \\\n\t-L\"%s Line %d %s Plot %d of %d\"\\\n\t-MIE300 -MITg\n",
-              output_root, i + 1, scale, zbounds, colormap, output_root, i + 1, lineroot, linenumber, plot_type, i + 1, nplot);
+              root, i + 1, scale, zbounds, colormap, root, i + 1, lineroot, linenumber, plot_type, i + 1, nplot);
       fprintf(sfp, "%s", command);
 
-      snprintf(command, sizeof(command), "%s_cor_%d_sectionplot.cmd $1\n\n", output_root, i + 1);
+      snprintf(command, sizeof(command), "%s_cor_%d_sectionplot.cmd $1\n\n", root, i + 1);
       fprintf(sfp, "%s", command);
 
       fflush(sfp);
@@ -1705,17 +1714,17 @@ fprintf(stderr, "%s:%d:%s: nplot: %d seafloordepthminmax: %f %f \n", __FILE__, _
       fprintf(sfp, "%s", command);
 
       snprintf(command, sizeof(command), "mbsegygrid -I %s_hil.%s \\\n\t-S0/%d/%d/%d/%d -T%.2f/%.2f \\\n\t-O %s_hil_%d_section\n",
-              output_root, segy_suffix, (startshot + i * nshotmax), std::min((startshot + (i + 1) * nshotmax - 1), endshot), 
-              1, 1, sweep, delay, output_root, i + 1);
+              root, segy_suffix, (startshot + i * nshotmax), std::min((startshot + (i + 1) * nshotmax - 1), endshot), 
+              1, 1, sweep, delay, root, i + 1);
       fprintf(sfp, "%s", command);
 
       snprintf(command, sizeof(command),
               "mbm_grdplot -I %s_hil_%d_section.grd \\\n\t%s -MGO2/2 -Z%s \\\n\t-Ba250/a0.05g0.05 -G1 "
               "%s -V \\\n\t-O %s_hil_%d_sectionplot \\\n\t-L\"%s Line %d %s Plot %d of %d\"\\\n\t-MIE300 -MITg\n",
-              output_root, i + 1, scale, zbounds, colormap, output_root, i + 1, lineroot, linenumber, plot_type, i + 1, nplot);
+              root, i + 1, scale, zbounds, colormap, root, i + 1, lineroot, linenumber, plot_type, i + 1, nplot);
       fprintf(sfp, "%s", command);
 
-      snprintf(command, sizeof(command), "%s_hil_%d_sectionplot.cmd $1\n\n", output_root, i + 1);
+      snprintf(command, sizeof(command), "%s_hil_%d_sectionplot.cmd $1\n\n", root, i + 1);
       fprintf(sfp, "%s", command);
 
       fflush(sfp);
@@ -1736,17 +1745,17 @@ fprintf(stderr, "%s:%d:%s: nplot: %d seafloordepthminmax: %f %f \n", __FILE__, _
       fprintf(sfp, "%s", command);
 
       snprintf(command, sizeof(command), "mbsegygrid -I %s_env.%s \\\n\t-S0/%d/%d/%d/%d -T%.2f/%.2f \\\n\t-O %s_env_%d_section\n",
-              output_root, segy_suffix, (startshot + i * nshotmax), std::min((startshot + (i + 1) * nshotmax - 1), endshot), 
-              1, 1, sweep, delay, output_root, i + 1);
+              root, segy_suffix, (startshot + i * nshotmax), std::min((startshot + (i + 1) * nshotmax - 1), endshot), 
+              1, 1, sweep, delay, root, i + 1);
       fprintf(sfp, "%s", command);
 
       snprintf(command, sizeof(command),
               "mbm_grdplot -I %s_env_%d_section.grd \\\n\t%s -MGO2/2 -Z%s \\\n\t-Ba250/a0.05g0.05 -G1 "
               "%s -V \\\n\t-O %s_env_%d_sectionplot \\\n\t-L\"%s Line %d %s Plot %d of %d\"\\\n\t-MIE300 -MITg\n",
-              output_root, i + 1, scale, zbounds, colormap, output_root, i + 1, lineroot, linenumber, plot_type, i + 1, nplot);
+              root, i + 1, scale, zbounds, colormap, root, i + 1, lineroot, linenumber, plot_type, i + 1, nplot);
       fprintf(sfp, "%s", command);
 
-      snprintf(command, sizeof(command), "%s_env_%d_sectionplot.cmd $1\n\n", output_root, i + 1);
+      snprintf(command, sizeof(command), "%s_env_%d_sectionplot.cmd $1\n\n", root, i + 1);
       fprintf(sfp, "%s", command);
 
       fflush(sfp);
@@ -1794,17 +1803,17 @@ fprintf(stderr, "%s:%d:%s: nplot: %d seafloordepthminmax: %f %f \n", __FILE__, _
       fprintf(sfp, "%s", command);
 
       snprintf(command, sizeof(command), "mbsegygrid -I %s_env.%s \\\n\t-S0/%d/%d/%d/%d -T%.2f/%.2f \\\n\t-O %s_env_%d_section\n",
-              output_root, segy_suffix, (startshot + i * nshotmax), std::min((startshot + (i + 1) * nshotmax - 1), endshot), 
-              1, 1, sweep, delay, output_root, i + 1);
+              root, segy_suffix, (startshot + i * nshotmax), std::min((startshot + (i + 1) * nshotmax - 1), endshot), 
+              1, 1, sweep, delay, root, i + 1);
       fprintf(sfp, "%s", command);
 
       snprintf(command, sizeof(command),
               "mbm_grdplot -I %s_env_%d_section.grd \\\n\t%s -MGO2/2 -Z%s \\\n\t-Ba250/a0.05g0.05 -G1 "
               "%s -V \\\n\t-O %s_env_%d_sectionplot \\\n\t-L\"%s Line %d %s Plot %d of %d\"\\\n\t-MIE300 -MITg\n",
-              output_root, i + 1, scale, zbounds, colormap, output_root, i + 1, lineroot, linenumber, plot_type, i + 1, nplot);
+              root, i + 1, scale, zbounds, colormap, root, i + 1, lineroot, linenumber, plot_type, i + 1, nplot);
       fprintf(sfp, "%s", command);
 
-      snprintf(command, sizeof(command), "%s_env_%d_sectionplot.cmd $1\n\n", output_root, i + 1);
+      snprintf(command, sizeof(command), "%s_env_%d_sectionplot.cmd $1\n\n", root, i + 1);
       fprintf(sfp, "%s", command);
 
       fflush(sfp);
@@ -1851,17 +1860,17 @@ fprintf(stderr, "%s:%d:%s: nplot: %d seafloordepthminmax: %f %f \n", __FILE__, _
       fprintf(sfp, "%s", command);
 
       snprintf(command, sizeof(command), "mbsegygrid -I %s.%s \\\n\t-S0/%d/%d/%d/%d -T%.2f/%.2f \\\n\t-O %s_%d_section\n",
-              output_root, segy_suffix, (startshot + i * nshotmax), std::min((startshot + (i + 1) * nshotmax - 1), endshot), 
-              1, 1, sweep, delay, output_root, i + 1);
+              root, segy_suffix, (startshot + i * nshotmax), std::min((startshot + (i + 1) * nshotmax - 1), endshot), 
+              1, 1, sweep, delay, root, i + 1);
       fprintf(sfp, "%s", command);
 
       snprintf(command, sizeof(command),
               "mbm_grdplot -I %s_%d_section.grd \\\n\t%s -MGO2/2 -Z%s \\\n\t-Ba250/a0.05g0.05 -G1 "
               "%s -V \\\n\t-O %s_%d_sectionplot \\\n\t-L\"%s Line %d %s Plot %d of %d\"\\\n\t-MIE300 -MITg\n",
-              output_root, i + 1, scale, zbounds, colormap, output_root, i + 1, lineroot, linenumber, plot_type, i + 1, nplot);
+              root, i + 1, scale, zbounds, colormap, root, i + 1, lineroot, linenumber, plot_type, i + 1, nplot);
       fprintf(sfp, "%s", command);
 
-      snprintf(command, sizeof(command), "%s_%d_sectionplot.cmd $1\n\n", output_root, i + 1);
+      snprintf(command, sizeof(command), "%s_%d_sectionplot.cmd $1\n\n", root, i + 1);
       fprintf(sfp, "%s", command);
 
       fflush(sfp);

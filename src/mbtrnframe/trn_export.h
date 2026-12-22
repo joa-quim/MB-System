@@ -30,7 +30,10 @@
 #	define MBTRNFRAME_API TRN_DLL_IMPORT
 #endif
 
-#ifdef geolib_EXPORTS
+/* geolib alone is static (GEOLIB_STATIC) when it is only the stub built without GCTP */
+#if defined(GEOLIB_STATIC)
+#	define GEOLIB_API
+#elif defined(geolib_EXPORTS)
 #	define GEOLIB_API TRN_DLL_EXPORT
 #else
 #	define GEOLIB_API TRN_DLL_IMPORT

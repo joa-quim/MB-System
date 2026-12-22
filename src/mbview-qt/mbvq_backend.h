@@ -27,13 +27,15 @@
  * (mbvq_backend_gl.cc; built with -DbuildQt6LegacyGL=ON, the default except
  * on macOS, and always without QRhi, where MBVQ_HAVE_GL is defined) holds all
  * OpenGL code of the Qt half and runs the core's OpenGL drawing. The QRhi
- * backend (mbvq_backend_rhi.cc and the mbvq_rhi_* files; built with Qt 6.8 or
- * later, its private Gui headers and Qt Shader Tools, where MBVQ_HAVE_RHI is
- * defined) draws what the core records in a batch (mbv_draw_batch.h) with
- * Metal, Direct3D, Vulkan or OpenGL, without any OpenGL call of the core. The
- * null backend (mbvq_backend_null.cc) draws nothing. One backend per process,
- * chosen in main() before the QApplication exists (mbvq.h); the views come
- * from the backend chosen.
+ * backend (mbvq_backend_rhi.cc and the mbvq_rhi_* files, the start-up probe
+ * in mbrenderer; built with Qt 6.8 or later, its private Gui headers and Qt
+ * Shader Tools, where MBVQ_HAVE_RHI is defined) draws what the core records
+ * in a batch (mbv_draw_batch.h) with Metal, Direct3D, Vulkan or OpenGL,
+ * without any OpenGL call of the core. The null backend
+ * (mbvq_backend_null.cc) draws nothing. One backend per process, chosen in
+ * main() before the QApplication exists (mbvq.h); the programs confirm its
+ * QRhi API after the QApplication, before any widget (check_renderer()). The
+ * views come from the backend chosen.
  */
 
 #ifndef MBVIEW_QT_MBVQ_BACKEND_H
@@ -48,6 +50,8 @@ class QWidget;
 
 namespace mbvq {
 
+class AxesPainter;
+
 /* the backend and API that a value of MB_RENDERER names: auto, metal, d3d11,
    d3d12, vulkan and opengl (QRhi with that API; auto with the platform's),
    legacy-gl (the OpenGL backend) and null (the null backend); false for
@@ -58,13 +62,18 @@ bool parse_renderer(const char *value, Backend *backend, RhiApi *api);
 bool rhi_api_possible(RhiApi api);
 /* the backend and API that a value of MB_RENDERER chooses (null or empty when
    it is not set), and the line to write to stderr (empty if none): no value
-   gives the default of this build and platform without a line (QRhi with the
-   platform's API on Apple where it is built; elsewhere the legacy OpenGL
-   backend where it is built, else QRhi), an unknown value the default too, a
+   gives the default of this build without a line (where QRhi is built, QRhi
+   with the platform's API, which the programs confirm with check_renderer();
+   else the legacy OpenGL backend), an unknown value the default too, a
    backend this build lacks what resolve_backend() makes of it, an API this
    platform cannot have QRhi with the platform's API. Never a backend this
-   build lacks. What set_backend_from_environment() asks before set_backend(). */
-void choose_renderer(const char *value, Backend *backend, RhiApi *api, std::string *message);
+   build lacks. What choose_backend() asks before set_backend(), also for the
+   value of --renderer: the line names the value as source=value. With
+   check_follows (the start-up check follows), a line whose result is QRhi
+   with the platform's API ends "the first API that works here" instead of
+   naming that API. */
+void choose_renderer(const char *value, Backend *backend, RhiApi *api, std::string *message,
+                     const char *source = "MB_RENDERER", bool check_follows = false);
 /* the backend and API that a request becomes in this build, and the line to
    write to stderr (empty if none): a backend this build has stays as asked;
    QRhi where this build has none gives the legacy OpenGL backend, and the
@@ -80,6 +89,10 @@ const char *rhi_api_name(RhiApi api);
 QWidget *create_map_view(size_t instance, QWidget *parent);
 QWidget *create_profile_view(size_t instance, QWidget *parent);
 QWidget *create_soundings_view(QWidget *parent);
+/* the axes of a map or 3D soundings view (mbvq_axes.h), which the view
+   draws over its lower left corner at the end of each frame; null for any
+   other widget */
+AxesPainter *view_axes(QWidget *view);
 /* the profile window sizes its view: a QRhi profile view takes again the
    largest size its QRhi can draw at its pixel ratio; nothing for the other
    backends */
@@ -96,6 +109,19 @@ void release_soundings_view(QWidget *view);
 bool fill_active();
 void set_fill_active(bool active);
 
+/* The programs' failure message (mbvq_dialogs.cc; set_failure_parent(),
+   mbvq.h): a box, not the stderr line that failure_messages() (mbvq_rhi.h)
+   counts, for a QRhi view whose window has no QRhi (renderFailed).
+   claim_failure_message() is true while a failure parent is set and no
+   message was shown or is queued: the view then queues
+   show_failure_message(), so that it never opens inside the paint. That
+   call shows the message over the parent set by then, with api, the name of
+   the view's QRhi API as the failure line gives it; where none is set by
+   then (deleted or cleared), it shows nothing and a later failure may claim
+   again. At most one message is shown per process. */
+bool claim_failure_message();
+void show_failure_message(const QString &api);
+
 #ifdef MBVQ_HAVE_GL
 namespace gl_backend {
 /* set the default surface format; before QApplication exists */
@@ -105,6 +131,7 @@ void install();
 QWidget *create_map_view(size_t instance, QWidget *parent);
 QWidget *create_profile_view(size_t instance, QWidget *parent);
 QWidget *create_soundings_view(QWidget *parent);
+AxesPainter *view_axes(QWidget *view);
 }  // namespace gl_backend
 #endif
 
@@ -113,14 +140,20 @@ void install();
 QWidget *create_map_view(size_t instance, QWidget *parent);
 QWidget *create_profile_view(size_t instance, QWidget *parent);
 QWidget *create_soundings_view(QWidget *parent);
+AxesPainter *view_axes(QWidget *view);
 }  // namespace null_backend
 
 #ifdef MBVQ_HAVE_RHI
 namespace rhi_backend {
+/* on macOS with the OpenGL API: set the default surface format to the 4.1
+   core profile, since the legacy 2.1 context there has no instancing;
+   nothing otherwise. Before QApplication exists */
+void configure(RhiApi api);
 void install();
 QWidget *create_map_view(size_t instance, QWidget *parent);
 QWidget *create_profile_view(size_t instance, QWidget *parent);
 QWidget *create_soundings_view(QWidget *parent);
+AxesPainter *view_axes(QWidget *view);
 void cap_profile_view(QWidget *view);
 void release_soundings_view(QWidget *view);
 /* the point-size control of the 3D soundings view: the view draws again */

@@ -336,7 +336,7 @@ int main(int argc, char **argv) {
 					sscanf(optarg, "%d", &format);
 				}
 				else if (strcmp("input", options[option_index].name) == 0) {
-					sscanf(optarg, "%1023s", read_file);
+					snprintf(read_file, sizeof(read_file), "%s", optarg);
 				}
 				else if (strcmp("median-filter", options[option_index].name) == 0) {
 					median_filter = true;
@@ -393,7 +393,7 @@ int main(int argc, char **argv) {
 				break;
 			case 'I':
 			case 'i':
-				sscanf(optarg, "%1023s", read_file);
+				snprintf(read_file, sizeof(read_file), "%s", optarg);
 				break;
 			case 'M':
 			case 'm':

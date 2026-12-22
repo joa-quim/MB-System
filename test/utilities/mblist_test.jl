@@ -7,6 +7,8 @@
 include(joinpath(@__DIR__, "..", "mbtest.jl"))
 
 const CMD = mbprog("utilities", "mblist")
+const MB58 = abspath(joinpath("testdata", "mb58", "0008_20111219_210356_METEOR_EM122.snipped.all"))
+const MB21 = abspath(joinpath("testdata", "mb21", "TN136HS.309.snipped.mb21"))
 
 @testset "mblist" begin
 	@testset "NoArgs" begin
@@ -73,6 +75,37 @@ const CMD = mbprog("utilities", "mblist")
 			@test !occursin("Invalid pixel range:", output)
 			@test occursin("Unable to open data list file:", output)
 		end
+	end
+
+	@testset "DumpModeRadiometry" begin
+		# Dump mode 6 prints one line of 22 columns per beam: time, beam, beamflag, acrosstrack,
+		# amplitude, amplitude and sidescan level states, sector, frequency, pulse length, absorption,
+		# source level, receiver sensitivity, gain, BSN, BSO, crossover angle, calibration offset,
+		# range to normal incidence, the mean of the beam's sidescan samples, the beam angle relative
+		# to the receive array and the sound speed at the transducer.
+		lines = split(unixlines(mbcheck([CMD, "-I" * MB58, "-D6"])), '\n'; keepempty = false)
+		@test length(lines) == 2 * 432
+		@test all(length(split(line, '\t')) == 22 for line in lines)
+		first_line = split(lines[1], '\t')
+		@test first_line[2] == "0"
+		# source level, receiver sensitivity, range loss: without XYZ 88 detection info bit 4 (as in
+		# this 2011 file) the beam reflectivity's area is not documented
+		@test first_line[6] == "7"
+		@test first_line[7] == "31"	# the same and the angle model
+		@test first_line[12] == "nan"	# source level is not recorded in .all data
+		@test first_line[16] == "-34.00"
+	end
+
+	@testset "DumpModeRadiometryTextOnly" begin
+		output, code = mbrun([CMD, "-D6", "-A"]; stderr_to_stdout = true)
+		@test code == 9
+		@test occursin("writes text only", output)
+	end
+
+	@testset "DumpModeRadiometryNotAvailable" begin
+		output, code = mbrun([CMD, "-I" * MB21, "-D6"]; stderr_to_stdout = true)
+		@test code == 14
+		@test occursin("Backscatter radiometry is not available for format 21", output)
 	end
 
 	# TODO(schwehr): Add tests of actual usage.

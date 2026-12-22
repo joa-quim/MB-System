@@ -1,9 +1,14 @@
 set(tests
+    em3002_backscatter_test
+    kmall_backscatter_test
     mb7k2jstar_test
     mbabsorption_test
     mbareaclean_test
     mbauvloglist_test
     mbbackangle_test
+    mbbackclass_test
+    mbbackara_test
+    mbbackpattern_test
     mbclean_test
     mbconfig_test
     mbcopy_test
@@ -30,6 +35,7 @@ set(tests
     mbmosaic_test
     mbnavlab2fnv_test
     mbnavlist_test
+    mbphins2fnv_test
     mbpreprocess_test
     mbprocess_test
     mbrolltimelag_test
@@ -47,10 +53,19 @@ set(tests
     mbswath2las_test
     mbtime_test
     mbusbl2fnv_test
-    mbvoxelclean_test)
+    mbvoxelclean_test
+    r2sonic_format_test
+    simrad2_dual_head_test)
 
+# the tests with a .jl script run with julia, the others with python
+set(Python3_FIND_FRAMEWORK LAST)
+find_package(Python3 COMPONENTS Interpreter)
 foreach(test ${tests})
-  mb_julia_test(${test})
+  if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${test}.jl")
+    mb_julia_test(${test})
+  elseif(Python3_EXECUTABLE)
+    add_test(NAME ${test} COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/${test}.py")
+  endif()
 endforeach()
 
 # synthetic swath data writer used by the CUBE tests in mbgrid_test.py

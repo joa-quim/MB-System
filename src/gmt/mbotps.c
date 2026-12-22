@@ -276,7 +276,7 @@ static int parse_mbotps(struct GMT_CTRL *GMT, struct MBOTPS_CTRL *Ctrl, struct G
 		case '<':
 		case 'I':
 		case 'i':
-			sscanf(opt->arg, "%1023s", Ctrl->I.file);
+			snprintf(Ctrl->I.file, sizeof(Ctrl->I.file), "%s", opt->arg);
 			Ctrl->I.active = true;
 			break;
 		case 'A':
@@ -325,17 +325,17 @@ static int parse_mbotps(struct GMT_CTRL *GMT, struct MBOTPS_CTRL *Ctrl, struct G
 			break;
 		case 'N':
 		case 'n':
-			sscanf(opt->arg, "%1023s", Ctrl->N.file);
+			snprintf(Ctrl->N.file, sizeof(Ctrl->N.file), "%s", opt->arg);
 			Ctrl->N.active = true;
 			break;
 		case 'O':
 		case 'o':
-			sscanf(opt->arg, "%1023s", Ctrl->O.file);
+			snprintf(Ctrl->O.file, sizeof(Ctrl->O.file), "%s", opt->arg);
 			Ctrl->O.active = true;
 			break;
 		case 'P':
 		case 'p':
-			sscanf(opt->arg, "%1023s", Ctrl->P.path);
+			snprintf(Ctrl->P.path, sizeof(Ctrl->P.path), "%s", opt->arg);
 			Ctrl->P.active = true;
 			break;
 		case 'R':

@@ -46,6 +46,7 @@
 class QAction;
 class QDialog;
 class QLabel;
+class QMainWindow;
 class QMenu;
 class QWidget;
 
@@ -53,6 +54,12 @@ class OpenDialog;
 class GridDialog;
 
 namespace mbevq {
+
+/* whether the command line asks for the help, read as mbeditviz_init() reads
+   it (the options VvHhF:f:GgI:i:Rr and verbose, help, delete-input-file,
+   format, input, simple-mean-grid), up to "--": then the program skips the
+   start-up check of its renderer. argv is not changed. */
+bool asks_for_help(int argc, char **argv);
 
 class SwathController final : public QObject {
   Q_OBJECT
@@ -93,6 +100,10 @@ class SwathController final : public QObject {
      wait */
   bool prepareToClose();
   void about();
+  /* the map's window where the library made it (no map placement), nullptr
+     if there is none: the host of the 3D soundings dock of the standalone
+     program (mbvq::set_soundings_dock_host) */
+  QMainWindow *mapWindow() const;
 
   /* the state, for the program that shows it */
   QString status() const { return status_; }

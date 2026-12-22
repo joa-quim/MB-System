@@ -7,6 +7,8 @@
 include(joinpath(@__DIR__, "..", "mbtest.jl"))
 
 const CMD = mbprog("utilities", "mbinfo")
+const MB58 = abspath(joinpath("testdata", "mb58", "0008_20111219_210356_METEOR_EM122.snipped.all"))
+const MB21 = abspath(joinpath("testdata", "mb21", "TN136HS.309.snipped.mb21"))
 
 @testset "mbinfo" begin
 	@testset "NoArgs" begin
@@ -25,6 +27,32 @@ const CMD = mbprog("utilities", "mbinfo")
 	@testset "DefaultOutputFormat" begin
 		output = mbcheck([CMD, "-Itestdata/mb21/TN136HS.309.snipped.mb21"])
 		@test occursin("MBIO Data Format ID:  21", output)
+	end
+
+	@testset "Backscatter" begin
+		# Kongsberg .all (format 58): beam amplitude and sidescan level states and the acquisition
+		# parameters of the raw range and angle datagram.
+		@test !occursin("Backscatter:", mbcheck([CMD, "-I" * MB58]))
+		output = unixlines(mbcheck([CMD, "-I" * MB58, "--backscatter"]))
+		@test occursin("Backscatter:", output)
+		# without XYZ 88 detection info bit 4 (2011 file) the beam amplitude is range loss only
+		@test occursin("Applied to beam amplitude (2 pings):  source level, receiver sensitivity, range loss\n", output)
+		@test occursin("Applied to sidescan       (2 pings):  source level, receiver sensitivity, range loss, " *
+		               "flat-seafloor area, angle model\n", output)
+		@test occursin("Transmit sectors per ping (max):             8", output)
+		@test occursin("BS oblique incidence (BSO):      -34.00     -34.00 dB", output)
+
+		# no JSON parser in the standard library: look the values up in the text
+		json = mbcheck([CMD, "-I" * MB58, "--backscatter", "-X1"])
+		@test occursin(r"\"backscatter\"\s*:", json)
+		@test occursin(r"\"pings_with_level_information\"\s*:\s*\"2\"", json)
+		@test occursin(r"\"max_transmit_sectors\"\s*:\s*\"8\"", json)
+		@test occursin(r"\"minimum_frequency_khz\"\s*:\s*\"11.000\"", json)
+	end
+
+	@testset "BackscatterNotAvailable" begin
+		output = mbcheck([CMD, "-I" * MB21, "--backscatter"])
+		@test occursin("Level information not available for this format", output)
 	end
 
 	## TODO DWCaress 7 Jan 2020

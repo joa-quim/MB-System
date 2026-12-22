@@ -11,11 +11,28 @@ const CMD = mbprog("utilities", "mbgrid")
 const SYNTHETIC = isempty(MB_BUILD_DIR) ? abspath("mbcube_synthetic" * MB_EXE) :
                   joinpath(MB_BUILD_DIR, "test", "utilities", "mbcube_synthetic" * MB_EXE)
 
+# mbgrid and mbclean run mbinfo, mblist and mbcopy by name (mb_check_info.c):
+# use the built programs, not an installed MB-System
+ENV["PATH"] = join([abspath(dirname(CMD)), get(ENV, "PATH", "")], Sys.iswindows() ? ';' : ':')
+
+const TAHOE = "tahoe_98_134.0.em1000.mb51"
+
+# f() run in a scratch directory with a small swath file and its datalist
+function with_tahoe(f)
+	src = abspath(joinpath("testdata", "mb51", TAHOE))
+	mktempdir() do tmp
+		cp(src, joinpath(tmp, TAHOE))
+		write(joinpath(tmp, "datalist.mb-1"), TAHOE * " 51\n")
+		cd(f, tmp)
+	end
+end
+
 # Reads an mbgrid -G1 ascii grid, returning the list of values.
 function read_ascii_grid(path)
 	lines = split(read(path, String), '\n')
 	nx, ny = (parse(Int, v) for v in split(lines[3]))
-	values = [parse(Float64, v) for line in lines[5:end] for v in split(line)]
+	# a NaN is printed as "-nan(ind)" by the MSVC runtime and as "nan" or "-nan" elsewhere
+	values = [occursin("nan", v) ? NaN : parse(Float64, v) for line in lines[5:end] for v in split(line)]
 	@assert length(values) == nx * ny
 	return values
 end
@@ -115,6 +132,73 @@ const BOUNDS = ["-R-124.51/-124.49/40.79/40.81", "-E10/10/meters"]
 				for (options, message) in cases
 					output, _ = mbrun(vcat([abspath(CMD), "-F9"], options, BOUNDS); stderr_to_stdout = true)
 					@test occursin("Sounding uncertainty:   " * message, output)
+				end
+			end
+		end
+	end
+
+	@testset "ClipWideGrid" begin
+		# mb_zgrid tested whether a sounding lies inside the grid with an int product that overflows on
+		# grids more than 92680 cells wide or tall: on this 100000 x 5 cell grid it dropped the
+		# soundings in columns 31224 to 68777, and -C interpolated no cell near them
+		cmd = [abspath(CMD), "--input=datalist.mb-1", "--bounds=-120.0121/-120.0108/39.2139/39.2155",
+		       "--dimensions=100000/5", "--output-format=1"]
+		with_tahoe() do
+			mbcheck(vcat(cmd, "--output=data"); stderr_to_stdout = true)
+			mbcheck(vcat(cmd, ["--clip=200/2", "--output=clip"]); stderr_to_stdout = true)
+			# the grids are stored column by column, 5 cells per column: columns 32000 to 67999
+			middle = 32000*5+1:68000*5
+			ndata = count(<(99990.0), read_ascii_grid("data.asc")[middle])
+			nset = count(<(99990.0), read_ascii_grid("clip.asc")[middle])
+			@test ndata > 10
+			@test nset > 100 * ndata
+		end
+	end
+
+	@testset "GridDimensions" begin
+		# a grid needs at least 2 x 2 cells and at most as many cells as an int can index; other grids
+		# are refused with status 12 (MB_ERROR_BAD_PARAMETER) before the grid arrays are allocated
+		cmd = [abspath(CMD), "--input=datalist.mb-1", "--bounds=-120.0121/-120.0108/39.2139/39.2155",
+		       "--output-format=1"]
+		with_tahoe() do
+			# a cell size in degrees given without units is in meters: 6e-05 m cells, about 1.9 million x
+			# 3 million of them; counts like this or 65536 x 65537 overflowed an int, and mbgrid crashed
+			# or could not allocate its arrays; 1 x 1 cells made a grid with an infinite cell size
+			for option in ("--spacing=0.00006/0.00006", "--dimensions=65536/65537", "--dimensions=1/1")
+				output, code = mbrun(vcat(cmd, [option, "--output=refused"]); stderr_to_stdout = true)
+				@test code == 12
+				@test occursin("Grid dimensions not usable", output)
+				startswith(option, "--spacing") && @test occursin("-E values without units are in meters", output)
+			end
+			@test !isfile("refused.asc")
+
+			# with its units the same cell size makes a 23 x 28 grid from the data
+			mbcheck(vcat(cmd, ["--spacing=0.00006/0.00006/degrees", "--output=degrees"]); stderr_to_stdout = true)
+			values = read_ascii_grid("degrees.asc")
+			@test length(values) == 23 * 28
+			@test count(<(99990.0), values) > 20
+		end
+	end
+
+	@testset "FootprintGriddingOutputInSubfolder" begin
+		# the second pass of -F5, -F7 and -F8 must read the input datalist, not the output datalist,
+		# whose relative entries do not resolve from its folder
+		if !isfile(SYNTHETIC)
+			@test_skip "mbcube_synthetic not built"
+		else
+			cmd = abspath(CMD)
+			mktempdir() do tmp
+				cd(tmp) do
+					mbcheck([SYNTHETIC, joinpath(tmp, "flat.mb71"), "flat", "100", "0"])
+					write("datalist.mb-1", "flat.mb71 71\n")
+					mkdir("grids")
+					for algorithm in ("5", "7", "8")
+						output = unixlines(mbcheck([cmd, "-Idatalist.mb-1", "-Ogrids/flat" * algorithm, "-A1", "-G1",
+						                            "-F" * algorithm, "-E4/4/meters"]; stderr_to_stdout = true))
+						@test !occursin("\n0 total data points processed", output)
+						values = read_ascii_grid(joinpath("grids", "flat" * algorithm * ".asc"))
+						@test count(<(99990.0), values) > 0.5 * length(values)
+					end
 				end
 			end
 		end

@@ -125,7 +125,8 @@ using ..MbjlMisc: CoastOptions
 using ..MbjlGrdplotScript
 using ..MbjlGrdplotScript: ShadeOptions, resolve_shade_defaults, _illumination_commands,
                            _intensity_commands_mode3, _slope_commands,
-                           baseline_gmt_defaults, write_cpt_file
+                           baseline_gmt_defaults, write_cpt_file, gmt_figure_formats,
+                           ps_from_eps_lines
 
 const layout = MbjlLayout
 
@@ -599,6 +600,9 @@ function generate_script_3d(opts::ScriptOptions3D)::String
     r = "-R$(lay.region)/$(fmtg(lay.zmin, 10))/$(fmtg(lay.zmax, 10))"
     cptfile = _nonempty(opts.cpt_file) ? opts.cpt_file : "$(opts.root).cpt"
 
+    # ps is made as eps and renamed after gmt end; see gmt_figure_formats()
+    figure_formats, ps_from_eps = gmt_figure_formats(opts.output_format)
+
     lines = String[
         "#!/usr/bin/env bash",
         "#",
@@ -607,12 +611,12 @@ function generate_script_3d(opts::ScriptOptions3D)::String
         "#",
         "set -e",
         "",
-        "gmt begin $(opts.root) $(opts.output_format)",
+        "gmt begin $(opts.root) $(figure_formats)",
         "",
     ]
 
     if _truthy(opts.dpi)
-        push!(lines, "gmt figure $(opts.root) $(opts.output_format) E$(opts.dpi)")
+        push!(lines, "gmt figure $(opts.root) $(figure_formats) E$(opts.dpi)")
         push!(lines, "")
     end
 
@@ -788,6 +792,7 @@ function generate_script_3d(opts::ScriptOptions3D)::String
 
     push!(lines, "gmt end")
     push!(lines, "")
+    append!(lines, ps_from_eps_lines(ps_from_eps, opts.root))
     return join(lines, "\n")
 end
 

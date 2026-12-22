@@ -88,6 +88,12 @@ const mb_u_char MBPREPROCESS_TIME_LATENCY_APPLY_ALL = 0xFF;
 
 // #define DEBUG_MBPREPROCESS 1
 
+/* One shell word for system() or popen(): the text quoted, or the text itself
+   if it cannot be quoted */
+static const char *shell_word(const char *text, char *out, size_t size) {
+	return mb_shell_quote(text, out, size) != NULL ? out : text;
+}
+
 static const char help_message[] =
 		"mbpreprocess handles preprocessing of swath sonar data as part of setting up an MB-System processing "
 		"structure for a dataset.\n";
@@ -467,16 +473,16 @@ static int parse(struct GMT_CTRL *GMT, struct MBPREPROCESS_CTRL *Ctrl, struct GM
 			else if (MATCH("input"))                      { strcpy(Ctrl->read_file, val); Ctrl->I_active = true; }
 			else if (MATCH("format"))                     { sscanf(val, "%d", &Ctrl->format); Ctrl->F_active = true; }
 			else if (MATCH("output-directory")) {
-				int n = sscanf(val, "%1023s", Ctrl->output_directory);
-				if (n == 1 && strlen(Ctrl->output_directory) > 0) Ctrl->output_directory_set = true;
+				snprintf(Ctrl->output_directory, sizeof(Ctrl->output_directory), "%s", val);
+				if (strlen(Ctrl->output_directory) > 0) Ctrl->output_directory_set = true;
 			}
 			else if (MATCH("output-datalist")) {
-				int n = sscanf(val, "%1023s", Ctrl->output_datalist);
-				if (n == 1 && strlen(Ctrl->output_datalist) > 0) Ctrl->output_datalist_set = true;
+				snprintf(Ctrl->output_datalist, sizeof(Ctrl->output_datalist), "%s", val);
+				if (strlen(Ctrl->output_datalist) > 0) Ctrl->output_datalist_set = true;
 			}
 			else if (MATCH("platform-file")) {
-				int n = sscanf(val, "%1023s", Ctrl->platform_file);
-				if (n == 1 && strlen(Ctrl->platform_file) > 0) Ctrl->use_platform_file = true;
+				snprintf(Ctrl->platform_file, sizeof(Ctrl->platform_file), "%s", val);
+				if (strlen(Ctrl->platform_file) > 0) Ctrl->use_platform_file = true;
 			}
 			else if (MATCH("platform-target-sensor"))     { sscanf(val, "%d", &Ctrl->target_sensor); }
 			else if (MATCH("output-sensor-fnv"))          { Ctrl->output_sensor_fnv = true; }
@@ -1683,6 +1689,8 @@ int GMT_mbpreprocess(void *V_API, int mode, void *args) {
 			oformat = MBF_IMAGEMBA;
 		else if (iformat == MBF_3DWISSLR)
 			oformat = MBF_3DWISSLP;
+		else if (iformat == MBF_R2SONICR)
+			oformat = MBF_R2SONICP;
 		else if (iformat == MBF_OICGEODA)
 			oformat = MBF_OICMBARI;
 		else if (iformat == MBF_SB2100RW)
@@ -1755,6 +1763,10 @@ int GMT_mbpreprocess(void *V_API, int mode, void *args) {
 					nav_mode = MBPREPROCESS_MERGE_ASYNC;
 					nav_async = MB_DATA_NAV1;
 				}
+				else if (iformat == MBF_R2SONICP) {
+					nav_mode = MBPREPROCESS_MERGE_ASYNC;
+					nav_async = MB_DATA_NAV1;
+				}
 				else if (iformat == MBF_RESON7KR) {
 					nav_mode = MBPREPROCESS_MERGE_ASYNC;
 					nav_async = MB_DATA_NAV1;
@@ -1772,6 +1784,10 @@ int GMT_mbpreprocess(void *V_API, int mode, void *args) {
 				else if (iformat == MBF_KEMKMALL) {
 					sensordepth_mode = MBPREPROCESS_MERGE_ASYNC;
 					sensordepth_async = MB_DATA_SENSORDEPTH;
+				}
+				else if (iformat == MBF_R2SONICP) {
+					sensordepth_mode = MBPREPROCESS_MERGE_ASYNC;
+					sensordepth_async = MB_DATA_NAV1;
 				}
 				else if (iformat == MBF_RESON7KR) {
 					sensordepth_mode = MBPREPROCESS_MERGE_ASYNC;
@@ -1791,6 +1807,10 @@ int GMT_mbpreprocess(void *V_API, int mode, void *args) {
 					heading_mode = MBPREPROCESS_MERGE_ASYNC;
 					heading_async = MB_DATA_NAV1;
 				}
+				else if (iformat == MBF_R2SONICP) {
+					heading_mode = MBPREPROCESS_MERGE_ASYNC;
+					heading_async = MB_DATA_NAV1;
+				}
 				else if (iformat == MBF_RESON7KR) {
 					heading_mode = MBPREPROCESS_MERGE_ASYNC;
 					heading_async = MB_DATA_HEADING;
@@ -1806,6 +1826,10 @@ int GMT_mbpreprocess(void *V_API, int mode, void *args) {
 					attitude_async = MB_DATA_ATTITUDE;
 				}
 				else if (iformat == MBF_KEMKMALL) {
+					attitude_mode = MBPREPROCESS_MERGE_ASYNC;
+					attitude_async = MB_DATA_NAV1;
+				}
+				else if (iformat == MBF_R2SONICP) {
 					attitude_mode = MBPREPROCESS_MERGE_ASYNC;
 					attitude_async = MB_DATA_NAV1;
 				}
@@ -2860,6 +2884,8 @@ int GMT_mbpreprocess(void *V_API, int mode, void *args) {
 			oformat = MBF_IMAGEMBA;
 		else if (iformat == MBF_3DWISSLR)
 			oformat = MBF_3DWISSLP;
+		else if (iformat == MBF_R2SONICR)
+			oformat = MBF_R2SONICP;
 		else if (iformat == MBF_OICGEODA)
 			oformat = MBF_OICMBARI;
 		else if (iformat == MBF_SB2100RW)
@@ -3801,10 +3827,11 @@ int GMT_mbpreprocess(void *V_API, int mode, void *args) {
 
 			// use mbinfo to generate the inf file - specify the mask bounds so that
 			// only one read pass is necessary
-			char command[MB_PATH_MAXLINE+100];
+			char qfile[2 * MB_PATH_MAXLINE + 2];
+			char command[2 * MB_PATH_MAXLINE + 200];
 			// TODO(schwehr): Is is possible to have mask_bounds[0] not set.
 			snprintf(command, sizeof(command), "mbinfo -F %d -I %s -G -N -O -M10/10/%.9f/%.9f/%.9f/%.9f",
-							oformat, ofile,
+							oformat, shell_word(ofile, qfile, sizeof(qfile)),
 							mask_bounds[0], mask_bounds[1], mask_bounds[2], mask_bounds[3]);
 			system(command);
 

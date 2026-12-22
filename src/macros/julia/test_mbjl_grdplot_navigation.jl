@@ -132,6 +132,40 @@ function main()
                         "$(length(data)) bytes")
     end
 
+    println("\n=== case multiple_navigation_overlays ===")
+    datalist2 = pj(tmp, "datalist2.mb-1")
+    write(datalist2, "$TESTDATA 21\n")
+    navs = [
+        misc.resolve_navigation_control(
+            misc.NavigationOptions(swathnavdatalist = d, swathformat = fmt, nav_pen = pen), true,
+        )
+        for (d, pen) in ((datalist, "1p,red"), (datalist2, "2p,blue"))
+    ]
+    root2 = pj(tmp, "navplot2")
+    opts2 = script.ScriptOptions(
+        grid = grid_path, root = root2, layout = lay, grid_info = grid_info,
+        output_format = "png", cpt_lines = cpt_lines, navigation = navs,
+    )
+    script_path2 = root2 * ".sh"
+    script.generate_and_write(opts2, script_path2)
+    mbcontour_lines = filter(startswith("gmt mbcontour"), readlines(script_path2))
+    all_ok &= check("one gmt mbcontour call per datalist", length(mbcontour_lines) == 2,
+                    "$(length(mbcontour_lines)) calls")
+    if length(mbcontour_lines) == 2
+        all_ok &= check("first datalist drawn with its own pen",
+                        occursin(datalist, mbcontour_lines[1]) && occursin("-W1p,red", mbcontour_lines[1]), mbcontour_lines[1])
+        all_ok &= check("second datalist drawn with its own pen",
+                        occursin(datalist2, mbcontour_lines[2]) && occursin("-W2p,blue", mbcontour_lines[2]), mbcontour_lines[2])
+    end
+    code, so, se = run_script(script_path2)
+    all_ok &= check("script runs without error", code == 0, "stdout:\n$so\nstderr:\n$se")
+    all_ok &= check("output PNG produced", isfile(root2 * ".png"))
+
+    println("\n=== case ps_output_cropped ===")
+    all_ok &= check("formats without ps are unchanged", script.gmt_figure_formats("png,pdf") == ("png,pdf", nothing))
+    all_ok &= check("ps is made as eps and moved", script.gmt_figure_formats("ps") == ("eps", "mv -f"))
+    all_ok &= check("ps and eps are both kept", script.gmt_figure_formats("ps,png,eps") == ("eps,png", "cp -f"))
+
     println("\n" * (all_ok ? "ALL CHECKS PASSED" : "SOME CHECKS FAILED"))
     return all_ok ? 0 : 1
 end

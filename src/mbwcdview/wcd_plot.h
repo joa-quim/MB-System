@@ -52,13 +52,48 @@ class QOpenGLShaderProgram;
 class QOpenGLTexture;
 #endif
 
+class QWidget;
+
+/* of the library mbrenderer (src/mbview-qt/mbvq.h, mbvq_choice.h), only declared here, so that a file that includes
+   this header needs no include directory of it */
+namespace mbvq {
+struct RendererOption;
+struct StartDecision;
+enum class RhiApi;
+}  // namespace mbvq
+
 namespace wcd {
 
 class LassoEditor;
 
-/* the swath is drawn with QRhi where it is built, unless MB_RENDERER=legacy-gl
-   asks for OpenGL where that is built too */
+/* The renderer of the swath: one choice per process, made with the library mbrenderer (mbvq_choice.h) in the order
+   of mbview-qt's (mbvq.h). take_renderer_option() first in main(); choose_renderer() before the QApplication, where
+   a swath is drawn: --renderer, else MB_RENDERER, else this build's default (QRhi where it is built), check_follows
+   where the window follows; check_renderer() after the QApplication and before any widget: the QRhi API that can
+   draw here, else the action Exit with one line and *status 14 (mbwcdview never starts again with
+   --renderer=legacy-gl). The views ask use_rhi() and rhi_api(); a host that never chose draws with QRhi where it
+   is built, unless MB_RENDERER=legacy-gl (read once) asks for OpenGL where that is built too. The choice is
+   mbwcdview's own, so a host with mbwcdview's widgets and mbview-qt's views keeps two process-wide choices
+   (mbview-qt's is in mbvq.h), which can differ: Qt composes one window with one API only, so in one window the
+   view whose API differs would stay empty; no host does so today. */
+mbvq::RendererOption take_renderer_option(int *argc, char **argv);
+void choose_renderer(const mbvq::RendererOption &option, bool check_follows);
+mbvq::StartDecision check_renderer(const mbvq::RendererOption &option, int verbose, int *status);
 bool use_rhi();
+/* the API of the QRhi view: the one named or confirmed by the check, else Default (the platform's: Metal on macOS,
+   Direct3D 11 on Windows, OpenGL elsewhere) */
+mbvq::RhiApi rhi_api();
+/* For the program, after its window is made, as mbview-qt's programs do (mbvq.h): with a parent, the first
+   renderFailed after the call (the window of a QRhi swath view has no QRhi for it) brings one non-modal message over
+   the parent, once per process and after the paint or grab, that says what to do instead (start again with
+   --renderer=legacy-gl where the legacy OpenGL drawing is built; otherwise that this build has none). The parent is
+   held weakly: nothing is shown once it is deleted, and nullptr clears it. Without one (the default: hosts and tests)
+   a view that cannot be drawn shows only its label and the one line on stderr. */
+void set_failure_parent(QWidget *parent);
+/* the QRhi swath view's side: whether this failure brings the message (a parent is set, and no message was queued or
+   shown), and the message itself, queued outside the paint; api names the view's graphics API */
+bool claim_failure_message();
+void show_failure_message(const QString &api);
 
 /* axis ticks: spacing 1, 2 or 5 x 10^n giving about n ticks over span, and their labels */
 double tick_step(double span, int n);

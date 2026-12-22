@@ -21,7 +21,10 @@ or beta, are equally accessible as tarballs through the Github interface.
 ---
 ### MB-System Version 5.8 Releases and Release Notes:
 ---
-- Version 5.8.3beta34    December 4, 2026
+- Version 5.8.3beta37    December 21, 2026
+- Version 5.8.3beta36    December 17, 2026
+- Version 5.8.3beta35    December 13, 2026
+- Version 5.8.3beta34    December 11, 2026
 - Version 5.8.3beta33    November 29, 2026
 - Version 5.8.3beta32    November 29, 2026
 - Version 5.8.3beta31    November 20, 2026
@@ -91,7 +94,343 @@ or beta, are equally accessible as tarballs through the Github interface.
 
 ---
 
-#### 5.8.3beta34 (December 4, 2026)
+#### 5.8.3beta37 (December 21, 2026)
+
+Build systems (CMakeLists.txt, configure.ac, mbcmake.sh, BuildAndInstall.md): removed
+the old Qt prototype programs built with the CMake option -DbuildQt=ON (src/qt-guilib,
+src/qt-mbgrdviz, src/qt-mbgrdviz-3, src/qt-mbedit, src/qt-mbedit-widgets and
+src/pointCloudEditor), their Doxygen setup (qt-documentation), and the buildQt option.
+These were the only parts of MB-System that used VTK, so VTK is no longer a dependency;
+the unused VTK Autoconf macros (m4/am\_vtk.m4, m4/vtk-macros.m4) and
+build-utils/vtkVersionCheck.awk were removed as well. The Qt6 tools built with
+-DbuildQt6Tools=ON are not affected.
+
+MBIO library, programs and macros (src/mbio, src/utilities, src/mbedit, src/mbeditviz,
+src/mbgrdviz, src/mbnavadjust, src/mbnavedit, src/mbvelocitytool, src/otps, the Qt
+tools, src/macros, src/man/man3/mbio.3): file paths containing blanks now work.
+Before, a path with a blank was cut at the blank, so that, for example, mbprocess read
+and wrote the wrong files for data in a Windows user folder such as C:\Users\First
+Last, and some plots came out empty without an error. The paths in .par files, the
+file option values of the programs, the paths in theme files, mbset -P values,
+mbnavadjust projects and Qt test replay scripts are now read whole, and the paths put
+into the shell commands run by the programs and by the mbm\_\* Perl macros are quoted
+with the new function mb\_shell\_quote(). mbdatalist --copy now also works for folders
+named with blanks or shell characters such as raw(1). Datalist entries still cannot
+contain blanks. Reported by Peter Feldens (IOW). Contributed by Christian Ferreira.
+
+MBIO library and program mbsvpbest (src/mbio/mb\_format.c, mb\_process.c,
+src/svptools): Windows paths with backslashes and drive letters are now handled in
+datalists, .par files and mbsvpbest, so on Windows datalist entries are no longer
+skipped, mbprocess finds the files a .par file names, and mbsvpbest no longer fails
+for every candidate profile. Reported by Peter Feldens (IOW). Contributed by Christian
+Ferreira.
+
+MBIO format 261 (src/mbio/mbsys\_kmbes.c, mbr\_kemkmall.c): preprocessing now adds the
+path difference due to the separation of the transmit and receive arrays to the
+travel times, removing a port/starboard depth error of up to about 30 cm (EM712)
+where the arrays are mounted apart. Kmall data should be preprocessed again. Repeated
+header datagrams (#IIP, #SVP and others) are now sorted consistently, so mbsvplist
+lists the same sound velocity profiles in the same order on every platform. Reported
+by Peter Feldens (IOW). Contributed by Christian Ferreira.
+
+MBIO format 89 (src/mbio/mbr\_reson7k3.c): a file catalog is now used only where a
+valid one is found, so files joined with cat (for example a Norbit file followed by a
+Hydrosweep file) no longer crash mbinfo, and a file cut short before its catalog is
+read in file order instead of as no records. Contributed by Christian Ferreira.
+
+Programs mbgrid and mbmosaic (src/utilities/mbgrid.cc, mbmosaic.cc): grids with more
+cells than an int can index, usually from a cell size in degrees given to -E without
+units (meters), crashed or failed silently; such grids and grids with fewer than 2
+cells in either direction are now refused with a message. The second pass of the
+mbgrid footprint algorithms (-F5, -F7, -F8) read the output datalist instead of the
+input datalist and wrote an empty grid when the output root had a directory part; this
+is fixed (reported by Peter Feldens, IOW). In mbmosaic, the footprint test let each
+sample also reach cells beyond its footprint's corners; samples now reach only cells
+inside their footprints, or the cell holding the sample when the footprint contains no
+cell center, so mosaics made with -F change somewhat. Contributed by Christian
+Ferreira.
+
+Library mbaux (src/mbaux/mb\_zgrid.c): the spline interpolation of mbgrid -C and -K
+and mbmosaic -C made wrong grids without a message for grids more than 92680 cells
+wide or tall, and for more than 8388608 data points. Both limits are removed.
+Contributed by Christian Ferreira.
+
+Program mblist (src/utilities/mblist.cc): binary output (-A) is now written in binary
+mode on Windows, where it was corrupted by added carriage returns. Reported by Peter
+Feldens (IOW). Contributed by Christian Ferreira.
+
+Program mbeditviz (src/mbeditviz/mbeditviz\_prog.c): with -V -V and no input file,
+the input file name was printed from uninitialized memory. Contributed by Christian
+Ferreira.
+
+Library mbview-qt and programs mbgrdviz-qt, mbeditviz-qt and mbnavadjust-qt
+(src/mbview-qt, src/man/man1): the axis triad arrows are now drawn as long as their
+axes look in the view; the views now draw on macOS with QRhi's OpenGL
+(--renderer=opengl) in an OpenGL 4.1 core profile context; and the coarser drawing
+during drags when full detail is too slow now also works with QRhi's OpenGL and
+Direct3D 11, the defaults on Linux and Windows. Contributed by Christian Ferreira.
+
+Program mbwcdview (src/mbwcdview): the QRhi swath view now shows a message when it
+cannot draw, instead of staying empty, and no longer crashes when Qt gives it no
+render target. Contributed by Christian Ferreira.
+
+The above work was done with the assistance of the AI coding assistant Claude Opus 5.5 (Anthropic, model claude-opus-5-5), operating as Claude Code under developer supervision and review.
+
+Build system (build-utils/FindGMT.cmake): when GMT was built with glib-2.0 threading
+support (HAVE\_GLIB\_GTHREAD in gmt\_config.h), as on Fedora, glib-2.0 is now added to
+the GMT dependencies so programs get the right include and library flags. Contributed
+by Zac Berkowitz.
+
+Library mbmesh (src/mbmesh/tests/test\_point\_spill.cpp): the mbmesh\_test\_point\_spill
+test compares coordinates with a tolerance instead of exact equality, which failed on
+some platforms. Contributed by Zac Berkowitz.
+
+Library trnav and program mbtrnpp (src/mbtrnav, src/mbtrnutils, CMakeLists.txt):
+synced with the libtrnav geocon-build branch. Coordinate conversions use GeoCon instead
+of the qnx-utils NavUtils and Math code, and the new CMake options buildGeoPROJ (ON)
+and buildGeoGCTP (OFF) choose the PROJ or legacy gctp implementation, so the gctp code
+with K&R constructs is no longer compiled unless requested. The utility frames7k
+(src/mbtrn/utils/frames7k.c) no longer switches to file input when a socket is given,
+and tlp-plot.sh names its output files by date and time instead of process id.
+Contributed by Kent Headley.
+
+---
+
+#### 5.8.3beta36 (December 17, 2026)
+
+Library mbview-qt and program mbeditviz-qt (src/mbview-qt, src/mbeditviz-qt,
+src/man/man1/mbeditviz-qt.1): the 3D soundings window of mbeditviz-qt has a Lasso
+edit mode (key h) and an Edit menu with Undo and Redo of each edit action, and it can
+be docked at the left, right or bottom edge of the map window. Contributed by
+Christian Ferreira.
+
+Library mbview-qt and programs mbgrdviz-qt, mbeditviz-qt and mbnavadjust-qt
+(src/mbview-qt, src/man/man1): the map and 3D soundings views can show an X/Y/Z axis
+triad in 3D and a north arrow in 2D maps, switched in the View menus. Contributed by
+Christian Ferreira.
+
+Library mbview (src/mbview/mbv\_core.c, mbv\_soundings\_core.c, mbview\_plot.c):
+fixed three faults shared by the Motif and Qt programs. Showing the profile of a map
+opened after a map with a profile was closed crashed mbgrdviz and mbeditviz. In the
+3D soundings window, a Grab key pressed during a drag in another edit mode flagged the
+soundings of a box that was never drawn, and mbeditviz wrote these flags to the edit
+save file. A grid of one row or one column hung mbgrdviz and mbeditviz. Contributed by
+Christian Ferreira.
+
+MBIO library (src/mbio/mb\_format.c): a swath file given where a datalist is expected
+(for example mbgrid -I) is now reported as not being a datalist instead of crashing
+the program, and datalist entries with overlong paths are skipped. Contributed by
+Christian Ferreira.
+
+MBIO format 89 (src/mbio/mbsys\_reson7k3.c, mbr\_reson7k3.c) and program mbbackangle
+(src/utilities/mbbackangle.cc): sidescan made from calibrated snippet records (7058)
+is now averaged as power and reported as dB, and mbbackangle corrects it in dB. The
+reader no longer drops the rest of a ping when a sound velocity record sorts into it,
+which lost much of the sidescan in Norbit files written by mbpreprocess. Mosaics of
+sidescan from 7058 records should be made again. Contributed by Christian Ferreira.
+
+Program mbbackclass (src/utilities/mbbackclass.cc): the level at a sample is now the
+median of the cells within the radius, not of the square around it. New options
+--combine (classify with several level grids together, such as several frequencies),
+--group-column (leave out all samples of a station together in validation) and
+--training-areas (learn the classes from polygons of known seafloor). Contributed by
+Christian Ferreira.
+
+MBIO formats 56 and 57 (src/mbio/mbsys\_simrad2.c, mbr\_em300raw.c, mbr\_em300mba.c):
+EM3002 data with one or two heads now support backscatter level reduction (BSLEVELMODE)
+and the other backscatter tools, as formats 58, 59 and 261 do; EM3002 data should be
+processed in format 57. Writing two-head EM3002 data no longer shifts the soundings of
+the second head (files processed before must be processed again from the original
+data), pings of one head are no longer lost or given soundings of the other head, and
+damaged datagrams no longer cause reads and writes outside the arrays. Contributed by
+Christian Ferreira.
+
+MBIO library and programs mbprocess and mbbackangle (src/mbio, src/utilities): when
+the sidescan was recalculated (SSRECALCMODE) in files already reduced to backscattering
+strength or corrected with a beam pattern table, the new sidescan was marked as
+corrected but left uncorrected, up to 17 dB off in formats 57, 59 and 261. Amplitudes
+and sidescan now keep their own correction states. Such files should be processed
+again. Contributed by Christian Ferreira.
+
+Program mbwcdview (src/mbwcdview/wcd\_widget.cc): the controls take four rows instead
+of five, so the window can be narrower and the plots taller. Contributed by Christian
+Ferreira.
+
+Program mbprocess (src/utilities/mbprocess.cc): fixed a build failure with GCC on
+Linux caused by a missing `#include <atomic>`. Contributed by Christian Ferreira.
+
+Program mbprocess (src/utilities/mbprocess.cc): when more than 16 different topography
+grids were used in one run for amplitude or sidescan correction, mbprocess stopped with
+an "Unable to clear memory" error instead of replacing the least recently used grid;
+it now replaces it. Also fixed a duplicate lock file removal when a theme file cannot
+be read, and removed compiler warnings.
+
+Program mbphoto2tiles (src/photo/mbphoto2tiles.cc): when no platform, camera
+calibration or navigation file was given, the error messages now say so, name the
+option to use and the imagelist that was read. Contributed by Mike McCann.
+
+The above work was done with the assistance of the AI coding assistants Claude Opus 5.5
+(Anthropic, model claude-opus-5-5) and Claude Sonnet 5.5 (Anthropic, model
+claude-sonnet-5-5), operating as Claude Code under developer supervision and review.
+
+Library trnav (src/mbtrnav): reverted earlier changes to the gctp code, which is
+maintained upstream, kept for compatibility with older systems and not used by
+MB-System. Contributed by Kent Headley.
+
+---
+
+#### 5.8.3beta35 (December 13, 2026)
+
+Program mbgetphotocorrection (src/photo/mbgetphotocorrection.cc): the correction table
+averages were accumulated in single precision, so in bins holding more than about ten
+million pixels (a few thousand images) they became inaccurate, by tens of percent for
+larger datasets. They are now accumulated in double precision; the table file is
+unchanged. The program now also stops with a usage error if a table dimension is less
+than 2 or the maximum standoff is not greater than the minimum, instead of crashing or
+writing an empty table.
+
+Program mbgetphotocorrection (src/photo/mbgetphotocorrection.cc,
+src/man/man1/mbgetphotocorrection.1): the bins at the edges of the images and of the
+standoff range are half as wide as the others, so the table values at the edges were
+means of pixels lying inside the table, which underestimated the correction where
+vignetting is strongest. Each value is now moved to its node using the gradient to
+the neighboring bins. Empty bins are now also filled independently of the order in
+which they are visited. The table nodes now span exactly the first to the last pixel
+column and row (the spacing was rounded down to whole pixels), and a --threads value
+below 1 now means one thread rather than the maximum. The table file is unchanged,
+but new tables will differ from earlier ones at the edges and in filled bins.
+
+Program mbphotomosaic (src/photo/mbphotomosaic.cc): without a topography grid, the
+pixel latitudes were computed with the longitude scale factor, so the north-south
+offsets of pixels from the camera were too large by a factor of 1/cos(latitude)
+(about 24% at 36 degrees). Mosaics made with a topography grid are unchanged.
+
+Program mbphotogrammetry (src/photo/mbphotogrammetry.cc): the offset of the first
+camera from the center of the stereo rig was added to the soundings along track
+instead of across track and the reverse, and the part of it taken from the platform
+model was not correctly rotated by the heading. The vertical component of the stereo
+calibration offset also had the wrong sign along track. Soundings now move by half the
+stereo baseline (and any platform model offset) across track. A --threads value below 1 now
+means one thread rather than the maximum.
+
+GSF library (src/gsf/gsf.c, gsf_dec.c, gsf_dec.h, gsf_compress.c, README.md): fixed
+memory errors when reading corrupt or malicious GSF files, reported in issue #1741 and
+found in a follow-up review. Unchecked counts and lengths in comment, sound velocity
+profile, processing and sensor parameter records, and in compressed beam arrays and
+intensity time series in ping records, could read or write beyond buffers and crash
+programs; a parameter count above 128 also corrupted the file table for the next file
+opened. These records are now rejected with a GSF error. Valid files decode exactly as
+before. The README now lists every change relative to the Leidos GSF 3.11 release so
+they can be carried forward to a later release.
+
+Format 89 (src/mbio/mbsys_reson7k3.c): the vessel speed from Navigation records was
+stored as the heading, so when mbpreprocess took heading from these records every
+ping's heading was replaced by the speed in km/h. Reported in issue #1722.
+
+Program mbsvpselect (src/utilities/mbsvpselect.cc): hours and minutes of 08 and 09 in
+the times of .inf files and CARIS sound velocity profiles were read as invalid octal
+numbers, so lines starting or ending at those times got wrong times and could be
+assigned the wrong sound velocity profile. Reported in issue #1721. The program now
+stops with an error if a time cannot be read, and .inf and profile times are converted
+consistently regardless of daylight saving time.
+
+MBIO library (src/mbio/mb\_access.c, mb\_status.h, mbsys\_kmbes.c, mbsys\_simrad3.c,
+mbr\_kemkmall.c, mbr\_em710raw.c, mbr\_em710mba.c): new functions
+mb\_extract\_radiometry() and mb\_insert\_radiometry() report, per ping, what stored
+backscatter already contains (MB\_RADIO\_\* level state bits: source level, receiver
+sensitivity, range loss, flat-seafloor area, the manufacturer's angle model,
+calibration, beam pattern table) and the acquisition parameters per beam (transmit
+sector, frequency, pulse length, absorption, gain), and record the states set by
+processing. Implemented for Kongsberg KMALL (format 261, states kept in version 2 of
+MB-System's #XMT datagram) and third generation .all data (formats 58 and 59, states
+kept in format 59 only). Program mbinfo has a new --backscatter option that reports
+these, and mblist a new dump mode 6 (--dump-mode=6) that lists them per beam. Without
+these options the output and .inf files are unchanged. Contributed by Christian
+Ferreira.
+
+Programs mbprocess, mbbackangle and mbset and MBIO library (src/utilities,
+src/mbio/mb\_process.c): new optional backscatter level reduction (parameter file
+keywords BSLEVELMODE, BSLEVELSLOPE, BSLEVELBEAMWIDTH, BSLEVELLAMBERT,
+BSLEVELABSORPTION, BSLEVELABSORPTIONFILE), which removes the sonar's own gain from
+Kongsberg KMALL and .all amplitude and sidescan and applies range loss and the
+insonified area of the actual sloping seafloor, giving backscattering strength.
+Lambert's law flattening is kept by default (BSLEVELLAMBERT 0), as is best for imagery;
+it can be removed for angular response studies. The absorption can be taken from a CTD
+cast instead of the logged value. mbbackangle applies the same reduction before making
+its tables. The keywords are written only when set, so existing parameter files are
+unchanged. Contributed by Christian Ferreira.
+
+Program mbbackpattern (src/utilities/mbbackpattern.cc, src/man/man1/mbbackpattern.1):
+new program that estimates the beam pattern left in multibeam backscatter, per
+transmit sector, frequency and pulse length, from reference lines over homogeneous
+seafloor (Augustin and Lurton, 2005), fitting the seafloor angular response with the
+GSAB model (Lamarche et al., 2011). It leaves out the swath edges, outliers and sonar
+modes logged in only part of the reference data, refuses reference data that mix
+pings with and without the sonar's own calibration, and warns when the table changes
+within its reference data. mbprocess and mbbackangle apply the table when the
+parameter file sets BSPATTERNMODE and BSPATTERNFILE, falling back to the nearest key
+for sonar modes not in the table. Contributed by Christian Ferreira.
+
+Program mbbackangle (src/utilities/mbbackangle.cc, src/man/man1/mbbackangle.1): new
+options --response (write the angular response per window as a text product),
+--response-only and --remove-lambert (response without changing tables or parameter
+files), --average=db|linear (average the tables in dB or as linear intensities) and
+--reference-interval (correct to the mean over an angle interval, parameter file
+keywords AMPCORRREFERENCE and SSCORRREFERENCE, also read by mbprocess and set by
+mbset). When the parameter file asks mbprocess to recalculate the sidescan, mbbackangle
+now builds its sidescan tables from the recalculated sidescan, and it now uses the
+same fallback depths as mbprocess. Both programs warn when the level reduction and the
+angle correction use different seafloor slope modes. Contributed by Christian
+Ferreira.
+
+Program mbbackara (src/utilities/mbbackara.cc, src/man/man1/mbbackara.1): new program
+that computes the Angular Range Analysis parameters (Fonseca and Mayer, 2007) of
+seafloor patches from mbbackangle angular response files, groups the patches into
+acoustic themes by k-means clustering (--themes), with spatial smoothing, and writes
+theme responses, a theme grid and a theme correction file (--correction). mbprocess
+applies the theme correction file, blended with the survey angle table by a
+confidence grid, when the parameter file sets AMPCORRTHEMEFILE or SSCORRTHEMEFILE
+(also set by mbset); grids not matching the file's check sum are refused. Contributed
+by Christian Ferreira.
+
+Program mbbackclass (src/utilities/mbbackclass.cc, src/man/man1/mbbackclass.1): new
+program that classifies backscatter mosaics into sediment classes using sediment
+samples (labels or gravel and mud percentages) and validates the result by
+leave-one-out (accuracy, Cohen's kappa, confusion matrix). It can also assign classes
+to the acoustic themes of mbbackara, and writes class map grids, a GMT colour table
+and mbm\_grdplot commands to plot them. Contributed by Christian Ferreira.
+
+Program mbmosaic (src/utilities/mbmosaic.cc, src/man/man1/mbmosaic.1): new option
+--average=db|linear averages amplitude and sidescan as linear intensities in Gaussian
+weighted mean mosaics; the default (db) is unchanged. Amplitude and sidescan mosaics are
+now described in a text file root.grd.bsinfo giving each input file's level state and
+processing settings and the processing level (BL0 to BL4, Schimel et al., 2018).
+Contributed by Christian Ferreira.
+
+Format 261 (src/mbio/mbsys\_kmbes.c, mbr\_kemkmall.c): after the first null or flagged
+sounding of a swath, the sidescan was built from the seabed image samples of the wrong
+soundings, scrambling the sidescan locally; mb\_gains() returned the pulse length in
+the transmit gain; and in KMALL files read without preprocessing, the backscatter
+level state of one ping carried over to the next. All are fixed. A new test
+(kmall\_backscatter\_test) checks KMALL amplitude and sidescan with a synthetic file.
+Contributed by Christian Ferreira.
+
+Formats 58 and 59 (src/mbio/mbsys\_simrad3.c): when the sidescan pixel size is chosen
+automatically, it is now based on the sonar's height above the seafloor rather than
+its depth below the surface, so AUV and towed sonar sidescan is no longer far too
+coarse. Contributed by Christian Ferreira.
+
+Program mbprocess (src/utilities/mbprocess.cc): lock files are now removed when the
+program ends on an error, so a rerun no longer skips the files as locked. Contributed
+by Christian Ferreira.
+
+The above work was done with the assistance of the AI coding assistant Claude Opus 5.5
+(Anthropic, model claude-opus-5-5), operating as Claude Code under developer supervision
+and review.
+
+---
+
+#### 5.8.3beta34 (December 11, 2026)
 
 MBIO library, formats 88, 89 and 191 (MBF\_RESON7KR, MBF\_RESON7K3, MBF\_IMAGE83P,
 src/mbio/mbsys\_reson7k.c, mbsys\_reson7k3.c, mbsys\_image83p.c): when mbpreprocess
@@ -120,9 +459,117 @@ attitude data, the lidar positional and angular offsets were applied twice (form
 or repeatedly (format 231), and formats 231-233 could use undefined attitude values.
 Processing with external navigation and attitude data is unchanged.
 
-The above work was done with the assistance of the AI coding assistant Claude Opus 5.5
-(Anthropic, model claude-opus-5-5), operating as Claude Code under developer supervision
-and review.
+Macros mbpy\_grdplot, mbpy\_grd3dplot, mbpy\_histplot, mbpy\_xyplot and mbpy\_plot
+(src/macros/python): output requested with --format ps was clipped to a letter-size
+page, because GMT modern mode does not crop PostScript output. It is now made as
+cropped EPS, which is also valid PostScript, and saved as root.ps.
+
+Programs mbwcdview and mbpy\_wcdview (src/mbwcdview, src/python, src/man/man1): the
+view of one swath, now called the wedge view, is drawn at equal scale across track and
+in depth (a 1:1 check box turns this off); before, each axis was stretched to fill the
+window. mbwcdview also has a slant range window (Range Min and Range Max, or
+--slant-range=min/max) that leaves out the samples outside a band of ranges from the
+transducer. Contributed by Christian Ferreira.
+
+Programs mbgrdviz-qt, mbeditviz-qt, mbnavadjust-qt and mbwcdview and library mbview-qt
+(src/mbview-qt, src/mbgrdviz-qt, src/mbeditviz-qt, src/mbnavadjust-qt, src/mbwcdview,
+src/man/man1): the new option --renderer chooses how the views are drawn, with the
+values of MB\_RENDERER, which it overrides. QRhi is now the default wherever it is
+built, on Linux and Windows as on macOS. Before their first window the programs check
+which graphics API works and use the first that does; where none does, they restart
+with the legacy OpenGL drawing where it is built and usable (mbgrdviz-qt, mbeditviz-qt
+and mbnavadjust-qt), or exit with status 14. A view that cannot draw while a program
+runs brings up one message box. The renderer choice is now a library of its own,
+mbrenderer, in src/mbview-qt. Contributed by Christian Ferreira.
+
+Program mbnavadjust-qt (src/mbnavadjust-qt, src/man/man1/mbnavadjust-qt.1): the map of
+View > Visualize Survey now opens in a dock of the main window instead of a window of
+its own. Contributed by Christian Ferreira.
+
+Build system (build-utils/MbQt6Rhi.cmake, CMakeLists.txt, src/mbview-qt,
+src/mbwcdview): CMake no longer stops at the generate step where Qt's private Gui
+headers are missing, as with Qt 6.9 or later on Debian and Ubuntu without
+qt6-base-private-dev; the Qt6 tools are then built with OpenGL, and the configure
+messages name the missing package. mbview-qt and mbwcdview share one QRhi check.
+Contributed by Christian Ferreira.
+
+Library mbview-qt (src/mbview-qt): the map windows of mbgrdviz-qt, mbeditviz-qt and
+mbnavadjust-qt again show below the mouse mode box what each mouse button does, as the
+Motif window does. Contributed by Christian Ferreira.
+
+Programs mbgrdviz-qt, mbeditviz-qt, mbedit-qt, mbnavedit-qt, mbnavadjust-qt,
+mbvelocitytool-qt and mbwcdview (src/mbicons-qt, new): each now has its own application
+icon, after the original MB-System logo, so the tools can be told apart in the macOS
+Dock and Linux task bars. The CMake option qt6IconStyle chooses this style (vintage,
+the default) or a glossy macOS style (apple). On Linux the icons and a desktop entry
+for each tool are installed. CMake only. Contributed by Christian Ferreira.
+
+Programs mbgrdviz-qt, mbeditviz-qt and mbnavadjust-qt (src/mbgrdviz-qt,
+src/mbeditviz-qt, src/mbnavadjust-qt): the merge of the application icons (pull request
+1769) mixed the old and new start-up code, so these programs no longer compiled, and it
+dropped the --renderer start-up check. The current start-up is restored with the icons
+added.
+
+Tests mbgrid\_test and mbclean\_test (test/utilities): mbgrid and mbclean run mbinfo,
+mblist and mbcopy by name, so these tests used an installed MB-System, and failed where
+none was installed. They now use the programs just built.
+
+Program mbphotomosaic (src/photo/mbphotomosaic.cc): the intensity and color correction
+from an mbgetphotocorrection table (--correction-file) was not interpolated, so it
+changed in steps across each image, and the table was read at the wrong standoff
+unless its minimum standoff was zero (the default is 1 m). In sectioned processing
+the color correction was not applied at all. Mosaics made with a correction table
+will now differ from earlier ones (issue 1770).
+
+MBIO library, conversion of old Simrad formats 51, 53 and 54 to format 57
+(src/mbio/mbsys\_simrad.c, mbsys\_simrad2.c, mbr\_em300raw.c, mbr\_em300mba.c):
+mbpreprocess wrote format 54 (MBF\_EM12DARW) pings with no beam data, because that
+format records no operational mode and so has no beam angle table; extract and
+insert then wrote one element before the beam arrays. The beams are now always
+copied, with angles derived from the depths and acrosstrack distances when there is
+no table. A transducer depth of exactly 0 was stored so that the depths came out
+655.36 m too shallow. Beams flagged by hand in formats 53 and 54 became good beams;
+their flags are now kept. Formats 56 and 57 now reject beam number 0, so format 57
+files made from format 54 by earlier versions must be converted again. Contributed
+by Christian Ferreira.
+
+MBIO library (src/mbio/mb\_read\_ping.c): the array reallocation flags set by
+mb\_update\_arrays() were never cleared, so a later mb\_get\_all() could remap a current
+array pointer onto another array. With glibc 2.43 this made mbpreprocess abort on
+the format 54 test file. The flags are now cleared before each record is read.
+Contributed by Christian Ferreira.
+
+Program mbphoto2tiles (src/photo/mbphoto2tiles.cc, src/man/man1/mbphoto2tiles.1):
+new program that places the navigated images of an imagelist in 3D, for the survey
+pages of mbmesh (issue 1753). Each image becomes a textured plane perpendicular to
+the camera axis at its range to a topography grid (or at a fixed standoff), written
+as one GLB (images.glb by default), with the camera poses optionally written to
+--poses-file. --surface-tileset writes a 3D Tiles tileset of the seafloor, from the
+grid or from swath soundings (--surface-soundings), textured with a mosaic of the
+images, with optional brightness and color corrections as in mbphotomosaic,
+multithreaded (--threads) and Draco compressed. Images can be selected by time
+(--start, --end), thinned (--stride, --max-overlap) and drawn nearer the camera
+(--offset). The library mbdraco now also encodes texture coordinates. Contributed by
+Mike McCann.
+
+Macro mbpy\_3dtiles (src/macros/mbpy\_3dtiles, src/man/man1/mbpy\_3dtiles.1): the
+lift is now passed attached (--lift=value), so all the tilesets of a survey get the
+same lift, taken from the lowest grid of all its subdirectories. The script now runs
+mbphoto2tiles on an images subdirectory with an imagelist, can grid photogrammetry
+soundings with mbgrid, drapes the image mosaic over a chosen grid (--surface-grid,
+--surface-name), passes options to the survey page (--survey-page-args), and writes
+publish\_list.txt of the files a web server needs. Contributed by Mike McCann.
+
+Programs mbmesh, mbgrd2gltf and mbglb2tiles (src/mbmesh/src/io/cesium\_writer.cpp,
+x3dom\_writer.cpp): the CesiumJS pages now default to an Examine navigation like that
+of the X3D pages, which works with a trackpad (Shift-drag pans, Command or
+Control-drag zooms), with the old Cesium globe navigation still in a menu, and have
+a white background. In the X3DOM pages the Stats panel no longer covers the toolbox.
+Contributed by Mike McCann.
+
+The above work was done with the assistance of the AI coding assistants Claude Opus 5.5
+(Anthropic, model claude-opus-5-5) and Claude Sonnet 5.5 (Anthropic, model
+claude-sonnet-5-5), operating as Claude Code under developer supervision and review.
 
 ---
 

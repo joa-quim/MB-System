@@ -14,6 +14,10 @@ const SYNTHETIC = isempty(MB_BUILD_DIR) ? abspath("mbcube_synthetic" * MB_EXE) :
                   joinpath(MB_BUILD_DIR, "test", "utilities", "mbcube_synthetic" * MB_EXE)
 const HAVE_SYNTHETIC = isfile(SYNTHETIC)
 
+# mbgrid and mbclean run mbinfo, mblist and mbcopy by name (mb_check_info.c):
+# use the built programs, not an installed MB-System
+ENV["PATH"] = join([abspath(dirname(CMD)), get(ENV, "PATH", "")], Sys.iswindows() ? ';' : ':')
+
 const Edits = Set{Tuple{Float64,Int}}
 
 # The (time_d, beam) of the filter edits of an edit save file (big endian time, beam, action).

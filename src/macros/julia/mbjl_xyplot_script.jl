@@ -69,7 +69,7 @@ module MbjlXyplotScript
 using ..MbjlUtil
 using ..MbjlLayout
 using ..MbjlMisc: CoastOptions
-using ..MbjlGrdplotScript: baseline_gmt_defaults
+using ..MbjlGrdplotScript: baseline_gmt_defaults, gmt_figure_formats, ps_from_eps_lines
 using ..MbjlHistplotScript: get_page_size_hist, get_base_tick_linear, get_base_tick_geo
 
 export XYFileEntry, scan_xy_bounds, LayoutXY, compute_layout_xy, ScriptOptionsXY,
@@ -729,6 +729,9 @@ function generate_script_xy(opts::ScriptOptionsXY)::String
     j = "-J$(lay.projection)$(lay.projection_pars)"
     r = "-R$(lay.region)"
 
+    # ps is made as eps and renamed after gmt end; see gmt_figure_formats()
+    figure_formats, ps_from_eps = gmt_figure_formats(opts.output_format)
+
     lines = String[
         "#!/usr/bin/env bash",
         "#",
@@ -737,12 +740,12 @@ function generate_script_xy(opts::ScriptOptionsXY)::String
         "#",
         "set -e",
         "",
-        "gmt begin $(opts.root) $(opts.output_format)",
+        "gmt begin $(opts.root) $(figure_formats)",
         "",
     ]
 
     if opts.dpi !== nothing && opts.dpi != 0
-        push!(lines, "gmt figure $(opts.root) $(opts.output_format) E$(opts.dpi)")
+        push!(lines, "gmt figure $(opts.root) $(figure_formats) E$(opts.dpi)")
         push!(lines, "")
     end
 
@@ -832,6 +835,7 @@ function generate_script_xy(opts::ScriptOptionsXY)::String
 
     push!(lines, "gmt end")
     push!(lines, "")
+    append!(lines, ps_from_eps_lines(ps_from_eps, opts.root))
     return join(lines, "\n")
 end
 

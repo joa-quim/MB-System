@@ -35,7 +35,7 @@ const CMD = mbprog("utilities", "mbpreprocess")
 
 	# Old Simrad formats (51, 53, 54) are written by mbpreprocess as format 57; check that the
 	# conversion runs and that the output reads back fully (see github issue #1626)
-	function check_old_simrad_to_format57(src_dir, src_name, iformat, records, good_beams)
+	function check_old_simrad_to_format57(src_dir, src_name, iformat, records, good_beams; flag_beams = (), flagged_beams = 0)
 		cmd = abspath(CMD)
 		mbinfo = abspath(mbprog("utilities", "mbinfo"))
 		src = abspath(joinpath("testdata", src_dir, src_name))
@@ -44,6 +44,18 @@ const CMD = mbprog("utilities", "mbpreprocess")
 		mktempdir() do tmpdir
 			cp(src, joinpath(tmpdir, src_name))
 			cd(tmpdir) do
+				# optionally flag beams by hand in the copy: format 54 stores a flagged beam as a negative
+				# depth (big-endian shorts from byte 80 of the 1056-byte record)
+				isempty(flag_beams) || open(src_name, "r+") do io
+					for (record, beam) in flag_beams
+						offset = record * 1056 + 80 + 2 * beam
+						seek(io, offset)
+						depth = ntoh(read(io, Int16))
+						@test depth > 0
+						seek(io, offset)
+						write(io, hton(Int16(-depth)))
+					end
+				end
 				mbcheck([cmd, "--input=" * src_name, "--format=$iformat"]; stderr_to_stdout = true, env)
 				ofile = splitext(src_name)[1] * ".mb57"
 				@test isfile(ofile)
@@ -51,6 +63,20 @@ const CMD = mbprog("utilities", "mbpreprocess")
 				@test occursin(Regex("Number of Records: +$records
 "), output)
 				@test occursin(Regex("Number of Good Beams: +$good_beams "), output)
+				# beams flagged in the source stay flagged
+				@test occursin(Regex("Number of Flagged Beams: +$flagged_beams "), output)
+
+				# the beams must keep their depths and acrosstrack distances
+				beams(filename, fmt) =
+					[parse.(Float64, split(line)) for line in
+					 split(unixlines(mbcheck([joinpath(dirname(cmd), "mblist" * MB_EXE), "-F$fmt", "-I" * filename, "-MA",
+					                          "-O#zD"]; stderr_to_stdout = true, env)), '\n') if !isempty(strip(line))]
+				source = beams(src_name, iformat)
+				converted = beams(ofile, 57)
+				@test length(source) == good_beams
+				@test length(converted) == length(source)
+				@test all(s[1] == c[1] && abs(s[2] - c[2]) <= 0.005 && abs(s[3] - c[3]) <= 0.005
+				          for (s, c) in zip(source, converted))
 			end
 		end
 	end
@@ -61,6 +87,11 @@ const CMD = mbprog("utilities", "mbpreprocess")
 
 	@testset "OldSimradFormat54" begin
 		check_old_simrad_to_format57("mb54", "TN136HS.309.snipped.mb54", 54, 2, 115)
+	end
+
+	@testset "OldSimradFormat54KeepsFlags" begin
+		check_old_simrad_to_format57("mb54", "TN136HS.309.snipped.mb54", 54, 2, 113;
+		                             flag_beams = ((17, 12), (18, 40)), flagged_beams = 2)
 	end
 
 	@testset "KongsbergHeadingWithoutPlatform" begin

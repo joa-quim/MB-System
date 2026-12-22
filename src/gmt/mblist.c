@@ -36,6 +36,10 @@
 #include "mb_status.h"
 #include "mbsys_simrad2.h"
 #include "mbsys_simrad3.h"
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
 
 #define MAX_OPTIONS                 100
 #define SECONDARY_FILE_COLUMNS_MAX  20
@@ -109,7 +113,8 @@ typedef enum {
 	DUMP_MODE_BATH = 2,
 	DUMP_MODE_TOPO = 3,
 	DUMP_MODE_AMP  = 4,
-	DUMP_MODE_SS   = 5
+	DUMP_MODE_SS   = 5,
+	DUMP_MODE_RADIOMETRY = 6
 } dump_mode_t;
 
 typedef enum {
@@ -145,6 +150,12 @@ static double *secondary_time_d = NULL;
 static double *secondary_data = NULL;
 
 /* --- helpers from mblist.cc ------------------------------------------ */
+
+/* One shell word for system() or popen(): the text quoted, or the text itself
+   if it cannot be quoted */
+static const char *shell_word(const char *text, char *out, size_t size) {
+	return mb_shell_quote(text, out, size) != NULL ? out : text;
+}
 
 static int set_output(int verbose, int beams_bath, int beams_amp, int pixels_ss,
                       bool use_bath, bool use_amp, bool use_ss, dump_mode_t dump_mode,
@@ -216,6 +227,11 @@ static int set_output(int verbose, int beams_bath, int beams_amp, int pixels_ss,
 		*beam_start = 0; *beam_end = -1;
 		*pixel_start = 0; *pixel_end = pixels_ss - 1;
 		strcpy(list, "XYb"); *n_list = 3;
+	} else if (dump_mode == DUMP_MODE_RADIOMETRY) {
+		/* the radiometry dump is printed directly, one line per beam */
+		*beam_start = 0; *beam_end = beams_bath - 1;
+		*pixel_start = 0; *pixel_end = -1;
+		strcpy(list, "XYz"); *n_list = 3;
 	}
 
 	if ((use_bath && *beam_end >= *beam_start) && beams_bath <= 0) {
@@ -932,11 +948,11 @@ static int parse(struct GMT_CTRL *GMT, struct MBLIST_CTRL *Ctrl, struct GMT_OPTI
 		case 'W': case 'w':
 			Ctrl->W.active = true; break;
 		case 'X': case 'x':
-			sscanf(opt->arg, "%1023s", Ctrl->X.outfile);
+			snprintf(Ctrl->X.outfile, sizeof(Ctrl->X.outfile), "%s", opt->arg);
 			Ctrl->X.active = true;
 			break;
 		case 'Y': case 'y':
-			sscanf(opt->arg, "%1023s", Ctrl->Y.secfile);
+			snprintf(Ctrl->Y.secfile, sizeof(Ctrl->Y.secfile), "%s", opt->arg);
 			Ctrl->Y.active = true;
 			break;
 		case 'Z': case 'z':
@@ -1037,7 +1053,8 @@ int GMT_mblist(void *V_API, int mode, void *args) {
 	beam_set_t  beam_set = (beam_set_t)Ctrl->M.beam_set;
 	int    pixel_set = Ctrl->N.pixel_set;
 	if (Ctrl->D.active) {
-		if (dump_mode == DUMP_MODE_BATH || dump_mode == DUMP_MODE_TOPO || dump_mode == DUMP_MODE_AMP)
+		if (dump_mode == DUMP_MODE_BATH || dump_mode == DUMP_MODE_TOPO || dump_mode == DUMP_MODE_AMP ||
+		    dump_mode == DUMP_MODE_RADIOMETRY)
 			beam_set = MBLIST_SET_ALL;
 		else if (dump_mode == DUMP_MODE_SS)
 			pixel_set = MBLIST_SET_ALL;
@@ -1289,6 +1306,18 @@ int GMT_mblist(void *V_API, int mode, void *args) {
 	status = mb_mallocd(verbose, __FILE__, __LINE__, n_list * sizeof(FILE *), (void **)&output, &error);
 	bool invert_next_value = false;
 
+	/* backscatter radiometry values (dump mode 6) */
+	int *rad_sector = NULL;
+	double *rad_frequency = NULL, *rad_pulse_length = NULL, *rad_absorption = NULL;
+	double *rad_source_level = NULL, *rad_receive_sensitivity = NULL, *rad_tvg = NULL;
+	double *rad_ss_mean = NULL, *rad_rx_angle = NULL;
+
+	/* the radiometry dump is written as text only */
+	if (dump_mode == DUMP_MODE_RADIOMETRY && (!ascii || netcdf)) {
+		GMT_Report(API, GMT_MSG_ERROR, "Dump mode 6 (backscatter radiometry) writes text only; do not combine with -A or -C\n");
+		Return(GMT_PARSE_ERROR);
+	}
+
 	FILE *outfile;
 	if (!netcdf) {
 		if (0 == strncmp("-", output_file, 2) && API->external) {
@@ -1299,8 +1328,15 @@ int GMT_mblist(void *V_API, int mode, void *args) {
 			ascii = false;
 			segment = false;
 		}
-		if (0 == strncmp("-", output_file, 2)) outfile = stdout;
-		else outfile = fopen(output_file, "w");
+		/* binary output (-A) must not get carriage returns added on Windows */
+		if (0 == strncmp("-", output_file, 2)) {
+			outfile = stdout;
+#ifdef _WIN32
+			if (!ascii && !mbl_api)
+				_setmode(_fileno(stdout), _O_BINARY);
+#endif
+		}
+		else outfile = fopen(output_file, ascii ? "w" : "wb");
 		if (outfile == NULL) {
 			GMT_Report(API, GMT_MSG_ERROR, "Could not open file: %s\n", output_file);
 			Return(GMT_ERROR_ON_FOPEN);
@@ -1668,7 +1704,7 @@ int GMT_mblist(void *V_API, int mode, void *args) {
 			Return(GMT_RUNTIME_ERROR);
 		}
 
-		if (dump_mode == DUMP_MODE_BATH || dump_mode == DUMP_MODE_TOPO) use_bath = true;
+		if (dump_mode == DUMP_MODE_BATH || dump_mode == DUMP_MODE_TOPO || dump_mode == DUMP_MODE_RADIOMETRY) use_bath = true;
 		else if (dump_mode == DUMP_MODE_AMP) use_amp = true;
 		else if (dump_mode == DUMP_MODE_SS)  use_ss = true;
 		else {
@@ -1743,6 +1779,17 @@ int GMT_mblist(void *V_API, int mode, void *args) {
 			if (error == MB_ERROR_NO_ERROR) mb_register_array(verbose, mbio_ptr, MB_MEM_TYPE_BATHYMETRY, sizeof(double), (void **)&bs, &error);
 			mb_mallocd(verbose, __FILE__, __LINE__, MBSYS_SIMRAD2_MAXRAWPIXELS * sizeof(double), (void **)&ss_pixels, &error);
 		}
+		if (dump_mode == DUMP_MODE_RADIOMETRY) {
+			if (error == MB_ERROR_NO_ERROR) mb_register_array(verbose, mbio_ptr, MB_MEM_TYPE_BATHYMETRY, sizeof(int), (void **)&rad_sector, &error);
+			if (error == MB_ERROR_NO_ERROR) mb_register_array(verbose, mbio_ptr, MB_MEM_TYPE_BATHYMETRY, sizeof(double), (void **)&rad_frequency, &error);
+			if (error == MB_ERROR_NO_ERROR) mb_register_array(verbose, mbio_ptr, MB_MEM_TYPE_BATHYMETRY, sizeof(double), (void **)&rad_pulse_length, &error);
+			if (error == MB_ERROR_NO_ERROR) mb_register_array(verbose, mbio_ptr, MB_MEM_TYPE_BATHYMETRY, sizeof(double), (void **)&rad_absorption, &error);
+			if (error == MB_ERROR_NO_ERROR) mb_register_array(verbose, mbio_ptr, MB_MEM_TYPE_BATHYMETRY, sizeof(double), (void **)&rad_source_level, &error);
+			if (error == MB_ERROR_NO_ERROR) mb_register_array(verbose, mbio_ptr, MB_MEM_TYPE_BATHYMETRY, sizeof(double), (void **)&rad_receive_sensitivity, &error);
+			if (error == MB_ERROR_NO_ERROR) mb_register_array(verbose, mbio_ptr, MB_MEM_TYPE_BATHYMETRY, sizeof(double), (void **)&rad_tvg, &error);
+			if (error == MB_ERROR_NO_ERROR) mb_register_array(verbose, mbio_ptr, MB_MEM_TYPE_BATHYMETRY, sizeof(double), (void **)&rad_ss_mean, &error);
+			if (error == MB_ERROR_NO_ERROR) mb_register_array(verbose, mbio_ptr, MB_MEM_TYPE_BATHYMETRY, sizeof(double), (void **)&rad_rx_angle, &error);
+		}
 
 		if (error != MB_ERROR_NO_ERROR) {
 			char *message; mb_error(verbose, error, &message);
@@ -1760,7 +1807,8 @@ int GMT_mblist(void *V_API, int mode, void *args) {
 		bool first = true;
 		while (error <= MB_ERROR_NO_ERROR) {
 			error = MB_ERROR_NO_ERROR;
-			if (pings == 1 || use_attitude || use_detects || use_pingnumber || use_linenumber || use_raw || use_ttimes) {
+			if (pings == 1 || use_attitude || use_detects || use_pingnumber || use_linenumber || use_raw || use_ttimes ||
+			    dump_mode == DUMP_MODE_RADIOMETRY) {
 				status = mb_get_all(verbose, mbio_ptr, &store_ptr, &kind, time_i, &time_d, &navlon, &navlat, &speed, &heading,
 				                    &distance, &altitude, &sensordepth, &beams_bath, &beams_amp, &pixels_ss, beamflag, bath, amp,
 				                    bathacrosstrack, bathalongtrack, ss, ssacrosstrack, ssalongtrack, comment, &error);
@@ -1769,6 +1817,46 @@ int GMT_mblist(void *V_API, int mode, void *args) {
 					double tnavlon, tnavlat, tspeed, theading;
 					status = mb_extract_nav(verbose, mbio_ptr, store_ptr, &kind, time_i, &time_d, &tnavlon, &tnavlat,
 					                        &tspeed, &theading, &draft, &roll, &pitch, &heave, &error);
+				}
+				/* radiometry dump: the backscatter level state and acquisition parameters of
+				   every beam, one record each, then go on to the next record */
+				if (dump_mode == DUMP_MODE_RADIOMETRY) {
+					if (error == MB_ERROR_NO_ERROR && kind == MB_DATA_DATA) {
+						const int rad_nbeams_alloc = ((struct mb_io_struct *)mbio_ptr)->beams_bath_alloc;
+						int rad_kind = MB_DATA_NONE, rad_nbeams = 0, rad_error = MB_ERROR_NO_ERROR;
+						int amp_state = MB_RADIO_UNKNOWN, ss_state = MB_RADIO_UNKNOWN;
+						double bs_normal = NAN, bs_oblique = NAN, crossover_angle = NAN, range_normal = NAN;
+						double calibration_offset = NAN, soundspeed = NAN;
+						if (mb_extract_radiometry(verbose, mbio_ptr, store_ptr, rad_nbeams_alloc, &rad_kind, &rad_nbeams, &amp_state,
+						                          &ss_state, &bs_normal, &bs_oblique, &crossover_angle, &range_normal,
+						                          &calibration_offset, &soundspeed, rad_sector, rad_frequency, rad_pulse_length,
+						                          rad_absorption, rad_source_level, rad_receive_sensitivity, rad_tvg, rad_ss_mean,
+						                          rad_rx_angle, &rad_error) == MB_SUCCESS) {
+							static const int decimals[22] = {6, 0, 0, 3, 3, 0, 0, 0, 1, 6, 3, 2, 2, 2, 2, 2, 2, 2, 3, 2, 2, 2};
+							for (int i = 0; i < rad_nbeams; i++) {
+								const bool have_beam = i < beams_bath;
+								const double value[22] = {time_d, i, have_beam ? (int)(unsigned char)beamflag[i] : (int)MB_FLAG_NULL,
+								                          have_beam ? bathacrosstrack[i] : NAN,
+								                          (have_beam && i < beams_amp) ? amp[i] : NAN, amp_state, ss_state,
+								                          rad_sector[i], rad_frequency[i], rad_pulse_length[i], rad_absorption[i],
+								                          rad_source_level[i], rad_receive_sensitivity[i], rad_tvg[i], bs_normal,
+								                          bs_oblique, crossover_angle, calibration_offset, range_normal,
+								                          rad_ss_mean[i], rad_rx_angle[i], soundspeed};
+								for (int c = 0; c < 22; c++) {
+									if (mbl_api)
+										mbl_putd(value[c], output[0]);
+									else
+										fprintf(output[0], "%.*f%s", decimals[c], value[c], c < 21 ? delimiter : "\n");
+								}
+								if (mbl_endrec() != GMT_NOERROR) Return(API->error);
+							}
+						}
+						else if (rad_error == MB_ERROR_BAD_SYSTEM) {
+							GMT_Report(API, GMT_MSG_ERROR, "Backscatter radiometry is not available for format %d\n", format);
+							Return(GMT_RUNTIME_ERROR);
+						}
+					}
+					continue;
 				}
 				if (error == MB_ERROR_NO_ERROR && kind == MB_DATA_DATA && use_detects) {
 					nbeams = beams_bath;
@@ -2906,11 +2994,15 @@ int GMT_mblist(void *V_API, int mode, void *args) {
 		fprintf(outfile, "}\n");
 		fclose(outfile);
 		if (!netcdf_cdl) {
-			snprintf(output_file_temp, sizeof(output_file_temp), "ncgen -o %s %s.cdl", output_file, output_file);
-			int shellstatus = system(output_file_temp);
+			char qout[2 * MB_PATH_MAXLINE + 2], qcdl[2 * MB_PATH_MAXLINE + 2];
+			char command[5 * MB_PATH_MAXLINE] = "";
+			snprintf(output_file_temp, sizeof(output_file_temp), "%s.cdl", output_file);
+			const char *cdlword = shell_word(output_file_temp, qcdl, sizeof(qcdl));
+			snprintf(command, sizeof(command), "ncgen -o %s %s", shell_word(output_file, qout, sizeof(qout)), cdlword);
+			int shellstatus = system(command);
 			if (shellstatus == 0) {
-				snprintf(output_file_temp, sizeof(output_file_temp), "rm %s.cdl", output_file);
-				system(output_file_temp);
+				snprintf(command, sizeof(command), "rm %s", cdlword);
+				system(command);
 			}
 		}
 	} else if (!mbl_api)

@@ -20,7 +20,7 @@ const REPO = normpath(joinpath(@__DIR__, "..", "..", ".."))
 const MBM_GRDPLOT = joinpath(REPO, "src", "macros", "mbm_grdplot")
 
 const CPT_LINE_RE =
-    r"^echo\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+>>?\s+\$CPT_FILE\s*$"
+    r"^echo\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+>>?\s+\"?\$CPT_FILE\"?\s*$"
 
 fwd(p::AbstractString) = replace(p, '\\' => '/')
 

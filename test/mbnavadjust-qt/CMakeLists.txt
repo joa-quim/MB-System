@@ -50,4 +50,13 @@ if(Python3_FOUND)
     mbnavadjust_qt_test
     PROPERTIES ENVIRONMENT
                "MBNAVADJUST_QT=$<TARGET_FILE:mbnavadjust-qt>;MBNAVADJUST_QT_VIEW_TEST=$<TARGET_FILE:mbnavadjust_qt_view_test>;MBNAVADJUST_QT_WINDOW_TEST=$<TARGET_FILE:mbnavadjust_qt_window_test>;MBNAVADJUST_QT_EMBED_TEST=$<TARGET_FILE:mbnavadjust_qt_embed_test>;MBNAVADJUSTMERGE=$<TARGET_FILE:mbnavadjustmerge>;MBINFO=$<TARGET_FILE:mbinfo>;SYNTH_KMALL_DIR=${CMAKE_SOURCE_DIR}/test/python")
+  if(WIN32)
+    # the offscreen platform has no fonts there unless told where they are, and
+    # labels drawn as boxes make the window's parts wider than the test expects
+    file(TO_CMAKE_PATH "$ENV{SystemRoot}/Fonts" mbna_test_fonts)
+    set_property(
+      TEST mbnavadjust_qt_test
+      APPEND
+      PROPERTY ENVIRONMENT "QT_QPA_FONTDIR=${mbna_test_fonts}")
+  endif()
 endif()

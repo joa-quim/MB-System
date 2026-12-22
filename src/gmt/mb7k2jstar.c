@@ -299,7 +299,7 @@ int GMT_mb7k2jstar(void *V_API, int mode, void *args) {
 			}
 			case 'I':
 			case 'i':
-				sscanf(opt->arg, "%1023s", read_file);
+				snprintf(read_file, sizeof(read_file), "%s", opt->arg);
 				break;
 			case 'L':
 			case 'l':
@@ -311,12 +311,12 @@ int GMT_mb7k2jstar(void *V_API, int mode, void *args) {
 				break;
 			case 'O':
 			case 'o':
-				sscanf(opt->arg, "%1023s", output_file);
+				snprintf(output_file, sizeof(output_file), "%s", opt->arg);
 				output_file_set = true;
 				break;
 			case 'R':
 			case 'r':
-				sscanf(opt->arg, "%1023s", route_file);
+				snprintf(route_file, sizeof(route_file), "%s", opt->arg);
 				route_file_set = true;
 				break;
 			case 'S':

@@ -22,9 +22,12 @@
  *    See README.md file for copying and redistribution conditions.
  *--------------------------------------------------------------------*/
 /*
- * QRhi backend: the views are QRhiWidgets (Metal on macOS, Direct3D 11 on
- * Windows, OpenGL elsewhere, or the API MB_RENDERER names). The core never
- * draws with OpenGL here: a view fills a batch with what the core records
+ * QRhi backend: the views are QRhiWidgets with the API chosen at the start:
+ * the one --renderer or MB_RENDERER names where this platform has it, else
+ * the first of the platform's chain that works where the program checks it
+ * (check_renderer(), mbvq.h), else the platform's own (Metal on macOS,
+ * Direct3D 11 on Windows, OpenGL elsewhere). The core never draws with
+ * OpenGL here: a view fills a batch with what the core records
  * (mbv_draw_batch.h) in every frame and draws it, the terrain from the
  * core's node arrays (mbvq_rhi_frame.h, mbvq_rhi_renderer.h).
  *
@@ -36,9 +39,19 @@
  *   (mbvq_pick_cpu.c), as with the null backend, with the camera the view
  *   draws with: what is picked is what is seen. Input reaches the core only
  *   after the view's first frame, as with OpenGL's isValid().
- * - A view that cannot be drawn (no QRhi on this platform, a QRhi without
- *   instancing, a resource that cannot be made) shows a label saying so and
- *   writes one line per process to stderr; nothing falls back by itself.
+ * - A view that cannot be drawn (no QRhi on this platform or in its window,
+ *   a QRhi without instancing, a resource that cannot be made, a frame
+ *   without a render target) shows a label saying so and writes one line per
+ *   process to stderr. Where a program checks the platform's API at the
+ *   start (check_renderer(), mbvq.h) and none works, the check starts it
+ *   again with the legacy OpenGL drawing or ends it; a named API is used
+ *   unchecked, and while a program runs nothing falls back. Where it set a
+ *   failure parent (set_failure_parent(), mbvq.h), the first renderFailed
+ *   after that (a view whose window has no QRhi) also brings one message
+ *   over that parent, queued after the paint or grab.
+ * - On macOS the OpenGL API asks for the 4.1 core profile before the
+ *   QApplication exists (configure()): the legacy 2.1 context that macOS
+ *   makes without a profile has no instancing.
  * - While a map mouse button is down the terrain is planned within the drag
  *   budget; after the last release the view asks for a frame without it.
  *   The views share their buttons (rhi::set_map_buttons): while a button is
@@ -63,6 +76,7 @@
  *   windows, hidden until a safe point, draw no frame that would.
  */
 
+#include <QCoreApplication>
 #include <QEvent>
 #include <QFocusEvent>
 #include <QLabel>
@@ -70,7 +84,9 @@
 #include <QPaintEvent>
 #include <QResizeEvent>
 #include <QRhiWidget>
+#include <QScreen>
 #include <QSet>
+#include <QSurfaceFormat>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -80,6 +96,7 @@
 
 #include "mbv_input.h"
 #include "mbv_render.h"
+#include "mbvq_axes.h"
 #include "mbvq_backend.h"
 #include "mbvq_bridge.h"
 #include "mbvq_input.h"
@@ -140,7 +157,8 @@ const char *widget_api_name(QRhiWidget::Api api) {
   return "QRhi";
 }
 
-/* What the three views share: the QRhi life cycle and the failure label,
+/* What the three views share: the QRhi life cycle and the failure label
+   (render_failed() also brings the program's message, mbvq_dialogs.cc),
    and for the GPU-time fallback the timing of their painted frames
    (paintEvent, frameSubmitted) with the tests' fake wait; the map and 3D
    soundings views also share the button helpers. The renderer is made in
@@ -157,6 +175,9 @@ class RhiView : public QRhiWidget {
   /* for tests (mbvq::set_gpu_wait): the GPU-time fallback's fake wait in
      ms, handed to the renderer in every frame (< 0: measured) */
   void set_gpu_wait(double wait_ms) { gpu_wait_ms_ = wait_ms; }
+  /* the axes the map and 3D soundings views draw over their lower left
+     corner (mbvq_axes.h; view_axes()) */
+  AxesPainter *axes() { return &axes_; }
 
  protected:
   void initialize(QRhiCommandBuffer *cb) override;
@@ -183,6 +204,10 @@ class RhiView : public QRhiWidget {
      another window. The QRhi of renderer_ whenever there is one. */
   QRhi *view_rhi() const { return rhi_; }
   double gpu_wait_ms() const { return gpu_wait_ms_; }
+  /* the axes' picture for a frame of pixels, after its camera is set: its
+     upload into the frame's updates, before the pass that takes them; drawn
+     by the renderer's record_corner() last in the pass */
+  void prepare_axes(rhi::BatchRenderer *renderer, QRhiResourceUpdateBatch *updates, QSize pixels);
 
   /* The mouse buttons of the map and 3D soundings views (bit 0 left, 1
      middle, 2 right). A release lost to a grab, a hide, another window, a
@@ -208,6 +233,7 @@ class RhiView : public QRhiWidget {
   QLabel *failure_ = nullptr;
   int failures_ = 0;
   double gpu_wait_ms_ = -1.0;
+  AxesPainter axes_;
 };
 
 RhiView::RhiView(QWidget *parent) : QRhiWidget(parent) {
@@ -305,7 +331,9 @@ void RhiView::resizeEvent(QResizeEvent *event) {
 void RhiView::paintEvent(QPaintEvent *event) {
   /* QRhiWidget ends the offscreen frame after render() and waits for it, so
      the time from the end of render() to the end of the paint is the
-     frame's GPU work where the API waits there. Only a paint that ran this
+     frame's GPU work where the API waits there (on OpenGL and Direct3D 11
+     the fallback measures up to the window's submission, against a mark
+     from the refresh rate of the view's screen). Only a paint that ran this
      view's render() counts: Qt's early returns, the view's own, and a grab
      (render() outside a paint) do not. The renderer may be another after
      the paint (a failure, a new QRhi). */
@@ -313,7 +341,7 @@ void RhiView::paintEvent(QPaintEvent *event) {
   QRhiWidget::paintEvent(event);
   const double end = rhi::milliseconds(rhi::Clock::now());
   if (renderer_ != nullptr && renderer_->stats().render_begin_ms >= start)
-    renderer_->frame_painted(start, end);
+    renderer_->frame_painted(start, end, screen() != nullptr ? screen()->refreshRate() : 0.0);
 }
 
 bool RhiView::lost_release(QEvent *qevent) {
@@ -351,9 +379,19 @@ int RhiView::event_buttons(const struct mbv_input_event &event, int buttons) {
   return buttons;
 }
 
+/* renderFailed: the view's window has no QRhi for it (it comes inside the
+   paint, at every paint, or from a grab). Where the program set a failure
+   parent, the first such failure after set_failure_parent() (mbvq.h) also
+   brings the program's message, queued after this paint or grab
+   (mbvq_dialogs.cc); the call captures no view, which may go before it
+   runs. */
 void RhiView::render_failed() {
   renderer_.reset();
   report_failure();
+  if (claim_failure_message()) {
+    const QString name = QString::fromLatin1(widget_api_name(api()));
+    QMetaObject::invokeMethod(qApp, [name] { show_failure_message(name); }, Qt::QueuedConnection);
+  }
 }
 
 void RhiView::report_failure() {
@@ -383,6 +421,20 @@ void RhiView::report_failure() {
 void RhiView::hide_failure() {
   if (failure_ != nullptr)
     failure_->hide();
+}
+
+void RhiView::prepare_axes(rhi::BatchRenderer *renderer, QRhiResourceUpdateBatch *updates, QSize pixels) {
+  /* the picture top down: the quad puts the texture's first row at its top
+     on every API */
+  const double ratio = devicePixelRatioF();
+  if (!renderer->set_corner(updates, axes_.picture(ratio, false), axes_rect(pixels, ratio), pixels)) {
+    /* the view draws on without them: one line per process on stderr */
+    static bool reported = false;
+    if (!reported) {
+      std::fprintf(stderr, "mbview-qt: the axes could not be drawn with QRhi (%s)\n", widget_api_name(api()));
+      reported = true;
+    }
+  }
 }
 
 /* Qt frees the buffers a renderer released in a later frame of their QRhi,
@@ -570,6 +622,12 @@ void RhiMapView::initialize(QRhiCommandBuffer *cb) {
 }
 
 void RhiMapView::render(QRhiCommandBuffer *cb) {
+  /* After a paint that could not make the render target or its depth-stencil
+     buffer, QRhiWidget calls render() without one: nothing to draw into */
+  if (renderTarget() == nullptr) {
+    report_failure();
+    return;
+  }
   const rhi::Clock::time_point start = rhi::Clock::now();
   QRhiResourceUpdateBatch *updates = rhi()->nextResourceUpdateBatch();
   auto *renderer = static_cast<rhi::MapRenderer *>(renderer_.get());
@@ -619,11 +677,14 @@ void RhiMapView::render(QRhiCommandBuffer *cb) {
     hide_failure();
   }
 
+  /* the axes of this frame's camera, drawn over the map */
+  prepare_axes(renderer, updates, pixels);
   /* opaque white, as the OpenGL views show it */
   const rhi::Clock::time_point pass = rhi::Clock::now();
   cb->beginPass(renderTarget(), Qt::white, {1.0f, 0}, updates);
   const rhi::Clock::time_point commands = rhi::Clock::now();
   renderer->record(cb, pixels);
+  renderer->record_corner(cb);
   cb->endPass();
   const rhi::Clock::time_point end = rhi::Clock::now();
   /* for measurements: QRhiWidget waits for its frame after render(), so the
@@ -742,6 +803,11 @@ void RhiProfileView::initialize(QRhiCommandBuffer *cb) {
 }
 
 void RhiProfileView::render(QRhiCommandBuffer *cb) {
+  /* no render target, as in the map view's render() */
+  if (renderTarget() == nullptr) {
+    report_failure();
+    return;
+  }
   const rhi::Clock::time_point start = rhi::Clock::now();
   QRhiResourceUpdateBatch *updates = rhi()->nextResourceUpdateBatch();
   auto *renderer = static_cast<rhi::ProfileRenderer *>(renderer_.get());
@@ -903,6 +969,11 @@ void RhiSoundingsView::initialize(QRhiCommandBuffer *cb) {
 }
 
 void RhiSoundingsView::render(QRhiCommandBuffer *cb) {
+  /* no render target, as in the map view's render() */
+  if (renderTarget() == nullptr) {
+    report_failure();
+    return;
+  }
   const rhi::Clock::time_point start = rhi::Clock::now();
   QRhiResourceUpdateBatch *updates = rhi()->nextResourceUpdateBatch();
   auto *renderer = static_cast<rhi::SoundingsRenderer *>(renderer_.get());
@@ -943,6 +1014,9 @@ void RhiSoundingsView::render(QRhiCommandBuffer *cb) {
     hide_failure();
   }
 
+  /* the axes of this frame's camera, drawn over the soundings; their upload
+     goes with the frame's updates, which a compute pass may take */
+  prepare_axes(renderer, updates, pixels);
   /* opaque white, as the OpenGL view clears; the splat's compute passes
      before the render pass, which then take the updates */
   const rhi::Clock::time_point pass = rhi::Clock::now();
@@ -950,6 +1024,7 @@ void RhiSoundingsView::render(QRhiCommandBuffer *cb) {
   cb->beginPass(renderTarget(), Qt::white, {1.0f, 0}, updates);
   const rhi::Clock::time_point commands = rhi::Clock::now();
   renderer->record(cb, pixels);
+  renderer->record_corner(cb);
   cb->endPass();
   const rhi::Clock::time_point end = rhi::Clock::now();
   const double gpu = cb->lastCompletedGpuTime();
@@ -984,7 +1059,7 @@ bool RhiSoundingsView::event(QEvent *qevent) {
     /* nothing is drawn before the first frame, so nothing can be picked, and
        the view's size is not known yet */
     if (drawn_)
-      mb3dsoundings_input(&event);
+      soundings_input(&event);
     return true;
   }
   if (buttons != buttons_)
@@ -1005,6 +1080,23 @@ bool defer_draw(int view, size_t instance, int rez) {
 
 }  // namespace
 
+void configure(RhiApi api) {
+#if defined(__APPLE__)
+  /* without a profile, macOS makes the legacy 2.1 context, in which every
+     view would refuse the QRhi; 4.1 core is the newest there. Qt needs a
+     core profile set before the QApplication, so that its own contexts
+     have it too and can share */
+  if (api == RhiApi::OpenGL) {
+    QSurfaceFormat format = QSurfaceFormat::defaultFormat();
+    format.setVersion(4, 1);
+    format.setProfile(QSurfaceFormat::CoreProfile);
+    QSurfaceFormat::setDefaultFormat(format);
+  }
+#else
+  (void)api;
+#endif
+}
+
 void install() {
   /* no contexts to manage; terrain picks and 3D view bounds on the CPU */
   const struct mbv_render_ops ops = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, defer_draw,
@@ -1017,6 +1109,14 @@ QWidget *create_map_view(size_t instance, QWidget *parent) { return new RhiMapVi
 QWidget *create_profile_view(size_t instance, QWidget *parent) { return new RhiProfileView(instance, parent); }
 
 QWidget *create_soundings_view(QWidget *parent) { return new RhiSoundingsView(parent); }
+
+AxesPainter *view_axes(QWidget *view) {
+  if (auto *map = dynamic_cast<RhiMapView *>(view))
+    return map->axes();
+  if (auto *soundings = dynamic_cast<RhiSoundingsView *>(view))
+    return soundings->axes();
+  return nullptr;
+}
 
 void cap_profile_view(QWidget *view) {
   if (auto *profile = dynamic_cast<RhiProfileView *>(view))

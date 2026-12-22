@@ -259,21 +259,17 @@ static int check_datalist(int verbose, const char *path, const char **active, in
       continue;
     mb_path full;
     bool fits = true;
-    /* entries are relative to the folder of the datalist; on Windows paths may use '\'
-       and start with a drive letter */
-    const char *resolved_base = mbsvp_basename(resolved);
-    bool absolute = child[0] == '/';
-#ifdef _WIN32
-    absolute = absolute || child[0] == '\\' || (child[0] != '\0' && child[1] == ':');
-#endif
-    if (absolute || resolved_base == resolved) {
+    /* the folder of the list ends at its last separator ('\\' too on Windows) */
+    const char *base = mbsvp_basename(resolved);
+    if (mbsvp_is_absolute(child) || base == resolved) {
       fits = strlen(child) < sizeof(full);
       if (fits)
         strcpy(full, child);
     }
     else {
       mb_path dir;
-      snprintf(dir, sizeof(dir), "%.*s", (int)(resolved_base - resolved - 1), resolved);
+      strcpy(dir, resolved);
+      dir[base - resolved - 1] = '\0';
       fits = mbsvp_join(full, sizeof(full), dir, child);
     }
     if (!fits) {

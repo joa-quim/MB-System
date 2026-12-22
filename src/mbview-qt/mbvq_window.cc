@@ -43,6 +43,7 @@
 
 #include "mbv_ui.h"
 #include "mbvq.h"
+#include "mbvq_axes.h"
 #include "mbvq_backend.h"
 #include "mbvq_dialogs.h"
 #include "mbvq_lists.h"
@@ -157,6 +158,13 @@ MapWidget::MapWidget(size_t instance, QWidget *parent) : QWidget(parent), instan
     connect(mouse_button_[mode], &QRadioButton::clicked, this, [this, mode] { mbvq_c_set_mouse_mode(instance_, mode); });
   }
 
+  /* what each mouse button does in the chosen mode, below the mouse modes as
+     in the Motif window; every text has four lines, so the panel does not move */
+  mouse_help_ = new QLabel(QString::fromLatin1(state.mouse_help));
+  mouse_help_->setTextFormat(Qt::PlainText);
+  mouse_help_->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+  mouse_help_->setWordWrap(true);
+
   /* the Clear, Reset and Full buttons of the Motif window */
   auto *buttons = new QWidget;
   auto *buttons_layout = new QHBoxLayout(buttons);
@@ -187,6 +195,7 @@ MapWidget::MapWidget(size_t instance, QWidget *parent) : QWidget(parent), instan
   auto *left_layout = new QVBoxLayout(left);
   left_layout->addWidget(buttons);
   left_layout->addWidget(mouse_box);
+  left_layout->addWidget(mouse_help_);
   left_layout->addWidget(pick_info_);
   left_layout->addStretch(1);
   const QMargins margins = left_layout->contentsMargins();
@@ -206,6 +215,10 @@ MapWidget::MapWidget(size_t instance, QWidget *parent) : QWidget(parent), instan
   map_view_ = create_map_view(instance, central);
   map_view_->setMinimumSize(100, 100);
   map_view_->resize(width, height);
+  if (AxesPainter *axes = view_axes(map_view_)) {
+    axes->set_source([instance](struct mbvq_axes *out) { return mbvq_c_map_axes(instance, out); });
+    axes->set_shown(axes_default());
+  }
   layout->addWidget(map_view_, 1);
   outer_->addWidget(central, 1);
 
@@ -278,6 +291,19 @@ void MapWidget::build_view_menu() {
       connect(action, &QAction::triggered, this, [this, item](bool checked) { mbvq_c_view(instance_, item, checked); });
     view_action_[item] = action;
   }
+
+  /* not in Motif: the axes over a 3D map, the north arrow over a 2D map */
+  menu->addSeparator();
+  QAction *axes_action = menu->addAction(tr("Axes and North Arrow"));
+  axes_action->setCheckable(true);
+  axes_action->setChecked(axes_default());
+  connect(axes_action, &QAction::toggled, this, [this](bool shown) {
+    AxesPainter *axes = view_axes(map_view_);
+    if (axes == nullptr)
+      return;
+    axes->set_shown(shown);
+    map_view_->update();
+  });
 }
 
 void MapWidget::refresh_modes() {
@@ -298,6 +324,7 @@ void MapWidget::refresh_modes() {
     mouse_action_[mode]->setChecked(mode == state.mouse_mode);
     mouse_button_[mode]->setChecked(mode == state.mouse_mode);
   }
+  mouse_help_->setText(QString::fromLatin1(state.mouse_help));
 }
 
 void MapWidget::delete_map_view() {

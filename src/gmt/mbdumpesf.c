@@ -168,7 +168,7 @@ int GMT_mbdumpesf(void *V_API, int mode, void *args) {
 				break;
 			case 'I':
 			case 'i':
-				sscanf(opt->arg, "%1023s", iesffile);
+				snprintf(iesffile, sizeof(iesffile), "%s", opt->arg);
 				input_specified = true;
 				break;
 			case 'O':
