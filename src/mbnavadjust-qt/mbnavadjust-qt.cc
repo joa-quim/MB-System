@@ -429,7 +429,11 @@ int main(int argc, char **argv) {
   int status = EXIT_SUCCESS;
   if (!replay.empty()) {
     /* the programs that the project steps start also write to this output */
+#ifdef _WIN32 /* MSVC: no line buffering, and _IOLBF with size 0 is an invalid parameter (abort) */
+    setvbuf(stdout, nullptr, _IONBF, 0);
+#else
     setvbuf(stdout, nullptr, _IOLBF, 0);
+#endif
     std::ifstream script(replay);
     if (!script) {
       fprintf(stderr, "%s: could not open script %s\n", program_name, replay.c_str());

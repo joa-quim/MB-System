@@ -335,8 +335,10 @@ int main(int argc, char **argv) {
   CHECK(na.opened == 2);
   CHECK(a->session().isOpen());
 
-  /* a file open in another editor stays locked */
-  {
+  /* a file open in another editor stays locked (where lock files are used: not on Windows) */
+  bool uselockfiles = true;
+  mb_uselockfiles(0, &uselockfiles);
+  if (uselockfiles) {
     EditorWidget third;
     QString holder;
     third.setLockChoice([&](const QString &, const QString &who) {

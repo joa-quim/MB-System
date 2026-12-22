@@ -99,16 +99,18 @@ class MbnavadjustQtTest(unittest.TestCase):
         """A fresh copy of the project; the project file holds its own location."""
         cls = type(self)
         cls.count += 1
-        work = os.path.join(cls.top, "run%d" % cls.count)
+        # forward slashes: mbnavadjust splits the project name from its folder at a "/"
+        work = os.path.join(cls.top, "run%d" % cls.count).replace("\\", "/")
         os.makedirs(work)
         shutil.copy(os.path.join(cls.base, "p.nvh"), work)
         shutil.copytree(os.path.join(cls.base, "p.dir"), os.path.join(work, "p.dir"))
-        path = os.path.join(work, "p.nvh")
+        path = work + "/p.nvh"
         with open(path, encoding="latin-1") as stream:
             text = stream.read()
-        text = re.sub(r"^PATH\t.*$", "PATH\t" + work + "/", text, count=1, flags=re.M)
-        text = re.sub(r"^HOME\t.*$", "HOME\t" + path, text, count=1, flags=re.M)
-        text = re.sub(r"^DATADIR\t.*$", "DATADIR\t" + work + "/p.dir", text, count=1, flags=re.M)
+        # functions as replacements: a Windows path holds backslashes
+        text = re.sub(r"^PATH\t.*$", lambda m: "PATH\t" + work + "/", text, count=1, flags=re.M)
+        text = re.sub(r"^HOME\t.*$", lambda m: "HOME\t" + path, text, count=1, flags=re.M)
+        text = re.sub(r"^DATADIR\t.*$", lambda m: "DATADIR\t" + work + "/p.dir", text, count=1, flags=re.M)
         with open(path, "w", encoding="latin-1") as stream:
             stream.write(text)
         return path

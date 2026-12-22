@@ -72,6 +72,7 @@
 
 #ifndef MBSYS_SIMRADEK_H_
 #define MBSYS_SIMRADEK_H_
+#include "mbio_export.h"
 
 /* software families */
 #define MBSYS_SIMRADEK_FAMILY_UNKNOWN 0
@@ -255,10 +256,10 @@ int mbsys_simradek_copy(int verbose, void *mbio_ptr, void *store_ptr, void *copy
 
 /* format specific access used by mbwcdview */
 /* choose the water column value (MBSYS_SIMRADEK_VALUE_SV or _PR) of the pings read after this call */
-int mbsys_simradek_set_value(int verbose, void *mbio_ptr, int value, int *error);
+MBIO_API int mbsys_simradek_set_value(int verbose, void *mbio_ptr, int value, int *error);
 /* the channels of the file: index i = beam number in mb_extract_wc(); channel_id needs
    nchannels_alloc * MBSYS_SIMRADEK_CHANNELID_LENGTH bytes; pulse_form of the last ping read */
-int mbsys_simradek_channels(int verbose, void *mbio_ptr, void *store_ptr, int nchannels_alloc, int *nchannels,
+MBIO_API int mbsys_simradek_channels(int verbose, void *mbio_ptr, void *store_ptr, int nchannels_alloc, int *nchannels,
                             char *channel_id, double *frequency, int *pulse_form, int *error);
 
 /* effective pulse duration (s) of a CW or FM transmit pulse through the filters of a channel

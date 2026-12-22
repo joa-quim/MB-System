@@ -70,6 +70,10 @@ static mb_path error3;
 
 /*--------------------------------------------------------------------*/
 
+#if defined(_MSC_VER) && defined(mbnavadjust_core_EXPORTS)
+/* declared in mb_aux.h, which cannot mark it MBNAVADJUST_API: exported here for mbnavadjust-qt */
+#pragma comment(linker, "/EXPORT:mb_aprod")
+#endif
 void mb_aprod(int mode, int m, int n, double x[], double y[], void *UsrWrk) {
   (void)n;  // Unused parameter
   // mode == 1 : compute y = y + A*x

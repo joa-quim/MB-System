@@ -36,7 +36,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#ifndef _WIN32
 #include <unistd.h>
+#endif
 #ifdef USE_UUID
 #include <uuid.h>
 #endif
@@ -60,6 +62,19 @@
 #include "mbview.h"
 #include "mbgrdviz_core.h"
 #include "mbgrdviz_state.h"
+
+#ifdef _MSC_VER
+#include <fcntl.h>
+#include <io.h>
+#include <sys/stat.h>
+/* MSVC has no mkstemp(): fill in the XXXXXX with _mktemp_s() and create the
+   file atomically (O_EXCL), as mkstemp() does */
+static int mkstemp(char *template_name) {
+  if (_mktemp_s(template_name, strlen(template_name) + 1) != 0)
+    return -1;
+  return _open(template_name, _O_CREAT | _O_EXCL | _O_RDWR, _S_IREAD | _S_IWRITE);
+}
+#endif
 
 /* the shared state (mbgrdviz_state.h) */
 const char mbgrdviz_program_name[] = "MBgrdviz";
@@ -6177,6 +6192,10 @@ void do_mbgrdviz_open_mbeditviz(Widget w, XtPointer client_data, XtPointer call_
           watch for the pid pre-create (e.g. as a symlink) the target path
           and have this process write through it */
       const char *tmpdir = getenv("TMPDIR");
+#ifdef _WIN32
+      if (tmpdir == NULL || tmpdir[0] == '\0')
+        tmpdir = getenv("TEMP");
+#endif
       if (tmpdir == NULL || tmpdir[0] == '\0')
         tmpdir = "/tmp";
       snprintf(datalist_file, sizeof(mb_path), "%s/mbgrdviz_datalist_XXXXXX", tmpdir);

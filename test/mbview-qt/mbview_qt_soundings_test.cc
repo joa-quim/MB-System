@@ -2139,7 +2139,11 @@ int test_time(int n) {
 }  // namespace
 
 int main(int argc, char **argv) {
+#ifdef _WIN32 /* MSVC: no line buffering, and _IOLBF with size 0 is an invalid parameter (abort) */
+  std::setvbuf(stdout, nullptr, _IONBF, 0);
+#else
   std::setvbuf(stdout, nullptr, _IOLBF, 0);
+#endif
   const char *mode = argc > 1 ? argv[1] : "";
   const bool null = std::strcmp(mode, "--null") == 0;
   const bool rhi = std::strcmp(mode, "--rhi") == 0;

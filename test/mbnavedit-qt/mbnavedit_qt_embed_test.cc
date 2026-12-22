@@ -50,6 +50,7 @@
 #include <QToolBar>
 #include <QToolButton>
 
+#include "mb_define.h"
 #include "mb_status.h"
 #include "mbne_widget.h"
 
@@ -295,8 +296,10 @@ int main(int argc, char **argv) {
   CHECK(asked == 0);
   CHECK(std::fabs(a->session().records()[1].draft - original_depth) < 0.001);
 
-  /* a file open in another editor stays locked */
-  {
+  /* a file open in another editor stays locked (where lock files are used: not on Windows) */
+  bool uselockfiles = true;
+  mb_uselockfiles(0, &uselockfiles);
+  if (uselockfiles) {
     NavEditWidget third(Presentation::Panel);
     QString holder;
     third.setLockChoice([&](const QString &, const QString &who) {

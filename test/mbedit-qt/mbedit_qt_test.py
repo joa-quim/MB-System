@@ -143,7 +143,9 @@ class MbeditQtTest(unittest.TestCase):
   def test_session_as_mbedit(self):
     d = self.folder("session")
     out = self.replay(d, SESSION)
-    self.assertEqual(re.findall(r"^flags: .* crc (\d+)", out, re.M), EXPECTED_CRC)
+    # the crc is an unsigned long: 32 bits on Windows, the low bits of the 64-bit one
+    expected = [str(int(c) & 0xFFFFFFFF) for c in EXPECTED_CRC] if os.name == "nt" else EXPECTED_CRC
+    self.assertEqual(re.findall(r"^flags: .* crc (\d+)", out, re.M), expected)
     self.assertEqual(body_sha(os.path.join(d, "line.kmall.esf")), EXPECTED_ESF)
     self.assertEqual(body_sha(os.path.join(d, "line.kmall.esf.stream")), EXPECTED_STREAM)
 

@@ -80,7 +80,11 @@ QAction *item(QMenuBar *bar, const char *text) {
 }  // namespace
 
 int main(int argc, char **argv) {
+#ifdef _WIN32 /* MSVC: no line buffering, and _IOLBF with size 0 is an invalid parameter (abort) */
+  std::setvbuf(stdout, nullptr, _IONBF, 0);
+#else
   std::setvbuf(stdout, nullptr, _IOLBF, 0);
+#endif
   (void)argc;
   mbvq::set_backend(mbvq::Backend::Null);
   int qt_argc = 1;

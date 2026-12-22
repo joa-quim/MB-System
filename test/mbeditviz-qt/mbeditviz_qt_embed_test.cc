@@ -115,7 +115,11 @@ QPushButton *button(QWidget *widget, const QString &text) {
 }  // namespace
 
 int main(int argc, char **argv) {
+#ifdef _WIN32 /* MSVC: no line buffering, and _IOLBF with size 0 is an invalid parameter (abort) */
+  std::setvbuf(stdout, nullptr, _IONBF, 0);
+#else
   std::setvbuf(stdout, nullptr, _IOLBF, 0);
+#endif
   const char *datalist = nullptr;
   if (argc == 3 && std::strcmp(argv[1], "--data") == 0)
     datalist = argv[2];

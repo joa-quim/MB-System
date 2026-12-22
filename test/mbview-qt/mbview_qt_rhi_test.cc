@@ -18788,7 +18788,11 @@ int bench_soundings(int count, int steps, double point_size, int files, bool til
 
 int main(int argc, char **argv) {
   /* line by line, so that results before a crash are not lost */
+#ifdef _WIN32 /* MSVC: no line buffering, and _IOLBF with size 0 is an invalid parameter (abort) */
+  std::setvbuf(stdout, nullptr, _IONBF, 0);
+#else
   std::setvbuf(stdout, nullptr, _IOLBF, 0);
+#endif
   const char *mode = argc > 1 ? argv[1] : "";
   const bool quit = std::strcmp(mode, "--quit") == 0;
   const char *how = quit && argc > 2 ? argv[2] : "";

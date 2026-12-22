@@ -295,13 +295,13 @@ MBAUX_API int mb_write_gmt_grd(int verbose, const char *grdfile, float *grid,
                      int argc, char **argv, int *error);
 
 /* mb_cheb function prototypes */
-void lsqup(const double *a, const int *ia, const int *nia, int nnz, int nc, int nr, double *x, double *dx, const double *d, int nfix, const int *ifix,
+MBAUX_API void lsqup(const double *a, const int *ia, const int *nia, int nnz, int nc, int nr, double *x, double *dx, const double *d, int nfix, const int *ifix,
            const double *fix, int ncycle, const double *sigma);
-void chebyu(double *sigma, int ncycle, double shi, double slo, double *work);
+MBAUX_API void chebyu(double *sigma, int ncycle, double shi, double slo, double *work);
 void splits(double *x, double *t, int n);
 double errlim(double *sigma, int ncycle, double shi, double slo);
 double errrat(double x1, double x2, double *sigma, int ncycle);
-void lspeig(const double *a, const int *ia, const int *nia, int nnz, int nc, int nr, int ncyc, int *nsig, double *x, double *dx, double *sigma,
+MBAUX_API void lspeig(const double *a, const int *ia, const int *nia, int nnz, int nc, int nr, int ncyc, int *nsig, double *x, double *dx, double *sigma,
             double *w, double *smax, double *err, double *sup);
 
 /* mb_topogrid function prototypes */

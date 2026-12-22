@@ -158,7 +158,10 @@ int main(int argc, char **argv) {
     mbe::Session session;
     session.program_name = "mbedit_qt_session_test";
     CHECK(open_session(session, files[0]));
-    CHECK(read_file(files[0] + ".lck").find("Locking Program: mbedit_qt_session_test") != std::string::npos);
+    bool uselockfiles = true; /* no lock files on Windows */
+    mb_uselockfiles(0, &uselockfiles);
+    if (uselockfiles)
+      CHECK(read_file(files[0] + ".lck").find("Locking Program: mbedit_qt_session_test") != std::string::npos);
     edit_round(session, 0);
     session.closeSave();
     CHECK(read_file(files[0] + ".esf").find("Program: mbedit_qt_session_test") != std::string::npos);

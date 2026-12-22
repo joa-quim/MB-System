@@ -1300,7 +1300,11 @@ int test_drawing(bool mode3d, bool rhi) {
 
 int main(int argc, char **argv) {
   /* line by line, so that results before a crash are not lost */
+#ifdef _WIN32 /* MSVC: no line buffering, and _IOLBF with size 0 is an invalid parameter (abort) */
+  std::setvbuf(stdout, nullptr, _IONBF, 0);
+#else
   std::setvbuf(stdout, nullptr, _IOLBF, 0);
+#endif
   bool null = false, gl = false, rhi = false, show = false, mode3d = false, edit = false;
   const char *grdfile = nullptr;
   for (int i = 1; i < argc; i++) {

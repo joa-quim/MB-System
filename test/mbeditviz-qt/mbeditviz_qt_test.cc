@@ -427,7 +427,11 @@ int parity_ref(const char *datalist, const char *edits_file) {
 }
 
 int main(int argc, char **argv) {
+#ifdef _WIN32 /* MSVC: no line buffering, and _IOLBF with size 0 is an invalid parameter (abort) */
+  std::setvbuf(stdout, nullptr, _IONBF, 0);
+#else
   std::setvbuf(stdout, nullptr, _IOLBF, 0);
+#endif
   /* --rhi: the QRhi backend for the modes that draw */
   const bool rhi = argc > 1 && std::strcmp(argv[1], "--rhi") == 0;
   if (rhi) {

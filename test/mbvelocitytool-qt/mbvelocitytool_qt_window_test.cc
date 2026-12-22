@@ -40,6 +40,7 @@
 #include <QApplication>
 #include <QContextMenuEvent>
 #include <QDoubleSpinBox>
+#include <QFontMetrics>
 #include <QImage>
 #include <QMenu>
 #include <QMouseEvent>
@@ -353,13 +354,15 @@ void test_activate(const std::string &file, const std::string &other_file, const
   CHECK(plot->profilesAt(QPointF(2.0, 2.0)).empty());
 
   /* the menu of one profile */
-  const std::string second_name = line.name;
+  /* the menu shows the name elided to 320 pixels, as a long temporary path is (e.g. on Windows) */
+  const QString second_name =
+      QFontMetrics(QMenu().font()).elidedText(QString::fromStdString(line.name), Qt::ElideMiddle, 320);
   QStringList texts;
   CHECK(right_click(plot, alone, [&](QMenu *menu) {
     for (QAction *action : menu->actions())
       texts << action->text();
   }));
-  CHECK(texts.size() >= 7 && texts[0] == QString::fromStdString(second_name) && texts[1] == "Activate as Editing Profile");
+  CHECK(texts.size() >= 7 && texts[0] == second_name && texts[1] == "Activate as Editing Profile");
   CHECK(texts.contains("Hide") && texts.contains("Remove") && texts.contains("Save Profile As...") && texts.contains("Add Node Here"));
 
   /* the menu of several: a submenu each, the nearest first */
@@ -371,7 +374,7 @@ void test_activate(const std::string &file, const std::string &other_file, const
       submenus += action->menu() != nullptr ? 1 : 0;
     }
   }));
-  CHECK(submenus >= 2 && texts[0] == QString::fromStdString(second_name));
+  CHECK(submenus >= 2 && texts[0] == second_name);
 
   /* Cancel in the dialog changes nothing */
   const size_t ndisplay = w.displayProfiles().size();

@@ -303,7 +303,11 @@ void check_launch(mbgvq::Controller *controller, const std::string &dir) {
 }  // namespace
 
 int main(int argc, char **argv) {
+#ifdef _WIN32 /* MSVC: no line buffering, and _IOLBF with size 0 is an invalid parameter (abort) */
+  std::setvbuf(stdout, nullptr, _IONBF, 0);
+#else
   std::setvbuf(stdout, nullptr, _IOLBF, 0);
+#endif
   const bool gl = argc > 1 && std::strcmp(argv[1], "--gl") == 0;
   const bool rhi = argc > 1 && std::strcmp(argv[1], "--rhi") == 0;
   /* the checks that need drawing, with either backend that draws */
