@@ -1108,10 +1108,12 @@ jobs:
   # files are replaced in place (--clobber), never a new tag per build. The plugins keep the names
   # InteractiveGMT downloads (mbsystem-<platform>.tar.gz, mbsystem-windows-x86_64.zip); the programs without graphical tools are
   # mbsystem-programs-*, the ones with them mbsystem-*-gui-*.
+  # macos-gui is NOT waited for: GitHub often has no free Apple Silicon runner and cancels the job,
+  # which kept every other file from being published. release-macos-gui adds its file when it passes.
   release:
     name: Publish to the mbsystem-latest release
     needs: [windows, windows-mingw, linux, macos, plugin, plugin-windows,
-            linux-gui, linux-gui-ubuntu, fedora-gui, macos-gui]
+            linux-gui, linux-gui-ubuntu, fedora-gui]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     permissions:
@@ -1150,8 +1152,35 @@ jobs:
           gh release view mbsystem-latest -R "$REPO" >/dev/null 2>&1 ||
             gh release create mbsystem-latest -R "$REPO" --prerelease --title "MB-System (rolling build)" --notes "$notes"
           gh release upload mbsystem-latest out/* -R "$REPO" --clobber
-          # drop assets this build no longer makes (e.g. a renamed or re-packaged file)
+          # drop assets this build no longer makes (e.g. a renamed or re-packaged file), but not the
+          # one release-macos-gui publishes
           for a in $(gh release view mbsystem-latest -R "$REPO" --json assets --jq '.assets[].name'); do
-            [[ -f "out/$a" ]] || gh release delete-asset mbsystem-latest "$a" -R "$REPO" --yes
+            [[ -f "out/$a" || "$a" == mbsystem-macos-gui-arm64.tar.gz ]] || gh release delete-asset mbsystem-latest "$a" -R "$REPO" --yes
           done
           gh release edit mbsystem-latest -R "$REPO" --title "MB-System (rolling build)" --notes "$notes"
+
+  # The macOS programs with the graphical tools, added to the same release when (and if) they are built.
+  release-macos-gui:
+    name: Publish the macOS GUI programs
+    needs: [release, macos-gui]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: mbsystem-macos-gui-arm64.tar.gz
+          path: dist
+          skip-decompress: true
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          f=$(find dist -type f -name mbsystem-macos-gui-arm64.tar.gz)
+          test -n "$f"
+          gh release upload mbsystem-latest "$f" -R "$REPO" --clobber
