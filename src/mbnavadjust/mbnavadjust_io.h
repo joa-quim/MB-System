@@ -46,10 +46,10 @@
 #include "mb_status.h"
 #endif
 
-/* The shell that system() runs is cmd.exe on Windows: the start of a command
+/* The shell that mbnavadjust_system() runs is cmd.exe in an MSVC build: the start of a command
    that runs in another directory (%s, a shell word), the start of a script of
    that directory, and the continuation of a line of the script */
-#ifdef _WIN32
+#ifdef _MSC_VER
 #define MBNA_SHELL_CD "cd /d %s && "
 #define MBNA_SHELL_HERE ".\\"
 #define MBNA_SHELL_CONTINUE "^\n\t"
@@ -567,6 +567,7 @@ int mbnavadjust_crossing_compare(const void *a, const void *b);
 MBNAVADJUST_API int mbnavadjust_tie_compare(const void *a, const void *b);
 MBNAVADJUST_API int mbnavadjust_globaltie_compare(const void *a, const void *b);
 int mbnavadjust_info_add(int verbose, struct mbna_project *project, char *info, bool timetag, int *error);
+MBNAVADJUST_API int mbnavadjust_system(int verbose, const char *command);
 
 #endif /* MBNAVADJUST_IO_H_ */
 /*--------------------------------------------------------------------*/

@@ -933,7 +933,7 @@ static void process_file(int verbose, int thread_id, struct mb_process_struct *p
   double *fsensordepth = NULL;
   double *tidetime = NULL;
   double *tide = NULL;
-  double tideval;
+  double tideval = 0.0;
   int *staticbeam = NULL;
   double *staticangle;
   double *staticoffset = NULL;
@@ -5241,8 +5241,10 @@ static void process_file(int verbose, int thread_id, struct mb_process_struct *p
               mb_rollpitch_to_takeoff(verbose, alpha, beta, &angles[i], &angles_forward[i], error);
             }
 
-            /* add heave and draft */
-            depth_offset_use = bheave[i] + draft + lever_heave;
+            /* add heave and draft - without the tide, which lifts the sonar
+                and the sea surface together and so does not change the depth of
+                the sonar in the water sound velocity profile */
+            depth_offset_use = bheave[i] + draft + tideval + lever_heave;
 
             /* check depth_offset - use static shift if depth_offset negative */
             if (depth_offset_use >= depth[0]) {
@@ -5256,7 +5258,7 @@ static void process_file(int verbose, int thread_id, struct mb_process_struct *p
                 fprintf(stderr, "of the SVP - transducers above water?!\n");
                 fprintf(stderr, "Raytracing performed from top of SVP followed by static shift.\n");
                 fprintf(stderr, "Sonar depth is sum of heave + draft (or transducer depth).\n");
-                fprintf(stderr, "Draft from data:       %f\n", draft);
+                fprintf(stderr, "Draft from data:       %f\n", draft + tideval);
                 fprintf(stderr, "Heave from data:       %f\n", bheave[i]);
                 fprintf(stderr, "Heave from lever calc: %f\n", lever_heave);
                 fprintf(stderr, "User specified draft:  %f\n", process->mbp_draft);
@@ -5274,6 +5276,9 @@ static void process_file(int verbose, int thread_id, struct mb_process_struct *p
 
             /* apply static shift if any */
             zz += static_shift;
+
+            /* apply tide */
+            zz -= tideval;
 
             /* get alongtrack and acrosstrack distances and depth */
             bathacrosstrack[i] = xx * cos(DTR * angles_forward[i]);
@@ -6139,18 +6144,26 @@ static void process_file(int verbose, int thread_id, struct mb_process_struct *p
                               beamflag, bathacrosstrack, NULL, NULL,
                               &beam_port, &beam_vertical, &beam_stbd,
                               &pixel_port, &pixel_vertical, &pixel_stbd, error);
-          double portlon = navlon
+          double portlon = navlon;
+          double portlat = navlat;
+          double stbdlon = navlon;
+          double stbdlat = navlat;
+          /* a ping without usable beams keeps the ship's position: mb_swathbounds() returns
+              the middle beam for it, or sets no beam at all if the ping has no beams */
+          if (nbath > 0 && !mb_beam_check_flag_unusable(beamflag[beam_port])) {
+            portlon = navlon
                             + headingy * mtodeglon * bathacrosstrack[beam_port]
                             + headingx * mtodeglon * bathalongtrack[beam_port];
-          double portlat = navlat
+            portlat = navlat
                             - headingx * mtodeglat * bathacrosstrack[beam_port]
                             + headingy * mtodeglat * bathalongtrack[beam_port];
-          double stbdlon = navlon
+            stbdlon = navlon
                             + headingy * mtodeglon * bathacrosstrack[beam_stbd]
                             + headingx * mtodeglon * bathalongtrack[beam_stbd];
-          double stbdlat = navlat
+            stbdlat = navlat
                             - headingx * mtodeglat * bathacrosstrack[beam_stbd]
                             + headingy * mtodeglat * bathalongtrack[beam_stbd];
+          }
 
           fprintf(nfp, "%.4d %.2d %.2d %.2d %.2d %09.6f\t%.6f\t"
                         "%15.10f\t%15.10f\t%7.3f\t%6.3f\t%.4f\t%6.3f\t%6.3f\t%7.4f\t"

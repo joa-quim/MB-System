@@ -296,8 +296,9 @@ int main(int argc, char **argv) {
   CHECK(asked == 0);
   CHECK(std::fabs(a->session().records()[1].draft - original_depth) < 0.001);
 
-  /* a file open in another editor stays locked (where lock files are used: not on Windows) */
-  bool uselockfiles = true;
+  /* a file open in another editor stays locked; not where lock files are
+     off (always on Windows, or uselockfiles:0 in ~/.mbio_defaults) */
+  bool uselockfiles = false;
   mb_uselockfiles(0, &uselockfiles);
   if (uselockfiles) {
     NavEditWidget third(Presentation::Panel);

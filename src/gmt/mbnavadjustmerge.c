@@ -65,13 +65,24 @@
 #include "mb_process.h"
 #include "mb_status.h"
 
+/* The last directory separator in a path: '/' and, on Windows, also '\\'. */
+static char *mbnavadjustmerge_lastslash(char *path) {
+  char *lastslash = strrchr(path, '/');
+#ifdef _WIN32
+  char *lastbackslash = strrchr(path, '\\');
+  if (lastbackslash != NULL && (lastslash == NULL || lastbackslash > lastslash))
+    lastslash = lastbackslash;
+#endif
+  return lastslash;
+}
+
 /* One shell word for system(): the text quoted, or the text itself if it
    cannot be quoted (as before quoting was added) */
 static const char *shell_word(const char *text, char *out, size_t size) {
   return mb_shell_quote(text, out, size) != NULL ? out : text;
 }
 
-#ifdef _WIN32
+#ifdef _MSC_VER
 /* The mv and cat of the log files below, which cmd.exe does not have */
 static void log_move(const char *dir) {
   mb_pathplusplus from = "";
@@ -2248,7 +2259,7 @@ int GMT_mbnavadjustmerge(void *V_API, int mode, void *args) {
 
     /* now concatenate the log.txt from the input project with the log.txt for the new output project */
     // fprintf(stderr, "Executing in shell: %s\n", command);
-#ifdef _WIN32
+#ifdef _MSC_VER
     log_move(project_output.datadir);
 #else
     {
@@ -2256,11 +2267,11 @@ int GMT_mbnavadjustmerge(void *V_API, int mode, void *args) {
       char qout[2 * MB_PATH_MAXLINE + 2];
       const char *outdir = shell_word(project_output.datadir, qout, sizeof(qout));
       snprintf(command, sizeof(command), "mv %s/log.txt %s/logorg.txt", outdir, outdir);
-      /* int shellstatus = */ system(command);
+      /* int shellstatus = */ mbnavadjust_system(verbose, command);
     }
 #endif
     // fprintf(stderr, "Executing in shell: %s\n", command);
-#ifdef _WIN32
+#ifdef _MSC_VER
     log_concatenate(project_inputbase.datadir, project_output.datadir);
 #else
     {
@@ -2270,7 +2281,7 @@ int GMT_mbnavadjustmerge(void *V_API, int mode, void *args) {
       const char *outdir = shell_word(project_output.datadir, qout, sizeof(qout));
       snprintf(command, sizeof(command), "cat %s/log.txt %s/logorg.txt > %s/log.txt", shell_word(project_inputbase.datadir, qin, sizeof(qin)),
                outdir, outdir);
-      /* int shellstatus = */ system(command);
+      /* int shellstatus = */ mbnavadjust_system(verbose, command);
     }
 #endif
 
@@ -2504,7 +2515,7 @@ int GMT_mbnavadjustmerge(void *V_API, int mode, void *args) {
     }
 
     /* now concatenate the log.txt from the inputadd project with the log.txt for the new output project */
-#ifdef _WIN32
+#ifdef _MSC_VER
     log_concatenate(project_inputadd.datadir, project_output.datadir);
 #else
     {
@@ -2515,7 +2526,7 @@ int GMT_mbnavadjustmerge(void *V_API, int mode, void *args) {
       snprintf(command, sizeof(command), "cat %s/log.txt %s/logorg.txt > %s/log.txt", shell_word(project_inputadd.datadir, qin, sizeof(qin)),
                outdir, outdir);
       // fprintf(stderr, "Executing in shell: %s\n", command);
-      /* int shellstatus = */ system(command);
+      /* int shellstatus = */ mbnavadjust_system(verbose, command);
     }
 #endif
 
@@ -4415,7 +4426,7 @@ int GMT_mbnavadjustmerge(void *V_API, int mode, void *args) {
           snprintf(command, sizeof(command), "mblist -I %s -OtMXYHScRPr=X=Y+X+Y > %s/nvs_%4.4d.mb166",
                    shell_word(file->path, qfile, sizeof(qfile)), shell_word(project_output.datadir, qout, sizeof(qout)), ifile);
           fprintf(stderr, "Executing in shell: %s\n", command);
-          /* int shellstatus = */ system(command);
+          /* int shellstatus = */ mbnavadjust_system(verbose, command);
         }
       }
       break;
@@ -4609,14 +4620,14 @@ int GMT_mbnavadjustmerge(void *V_API, int mode, void *args) {
         /* figure out the file and section */
         found = false;
         {
-          char *slash = strrchr(import_globaltie_file_path, '/');
+          char *slash = mbnavadjustmerge_lastslash(import_globaltie_file_path);
           strcpy(import_globaltie_file_name, slash ? slash + 1 : import_globaltie_file_path);
         }
         for (int ifile = 0; ifile < project_output.num_files && !found; ifile++) {
           /* compare the file name rather than the path */
           file = &(project_output.files[ifile]);
           {
-            char *slash = strrchr(file->path, '/');
+            char *slash = mbnavadjustmerge_lastslash(file->path);
             strcpy(filename, slash ? slash + 1 : file->path);
           }
           if (strcmp(import_globaltie_file_name, filename) == 0) {
@@ -4697,14 +4708,14 @@ int GMT_mbnavadjustmerge(void *V_API, int mode, void *args) {
         /* figure out the file and block ids for the first file */
         found = false;
         {
-          char *slash = strrchr(import_tie_file_1_path, '/');
+          char *slash = mbnavadjustmerge_lastslash(import_tie_file_1_path);
           strcpy(import_tie_file_1_name, slash ? slash + 1 : import_tie_file_1_path);
         }
         for (int ifile = 0; ifile < project_output.num_files; ifile++) {
           /* compare the file name rather than the path */
           file1 = &(project_output.files[ifile]);
           {
-            char *slash = strrchr(file1->path, '/');
+            char *slash = mbnavadjustmerge_lastslash(file1->path);
             strcpy(filename, slash ? slash + 1 : file1->path);
           }
           if (strcmp(import_tie_file_1_name, filename) == 0) {
@@ -4735,14 +4746,14 @@ int GMT_mbnavadjustmerge(void *V_API, int mode, void *args) {
         if (found) {
           found = false;
           {
-            char *slash = strrchr(import_tie_file_2_path, '/');
+            char *slash = mbnavadjustmerge_lastslash(import_tie_file_2_path);
             strcpy(import_tie_file_2_name, slash ? slash + 1 : import_tie_file_2_path);
           }
           for (int ifile = 0; ifile < project_output.num_files; ifile++) {
             /* compare the file name rather than the path */
             file2 = &(project_output.files[ifile]);
             {
-              char *slash = strrchr(file2->path, '/');
+              char *slash = mbnavadjustmerge_lastslash(file2->path);
               strcpy(filename, slash ? slash + 1 : file2->path);
             }
             if (strcmp(import_tie_file_2_name, filename) == 0) {
@@ -5124,7 +5135,7 @@ int GMT_mbnavadjustmerge(void *V_API, int mode, void *args) {
         mb_command command = "";
         snprintf(dir, sizeof(dir), "%s/%s.dir", project_output.path, project_output.name);
         snprintf(command, sizeof(command), MBNA_SHELL_CD "mbdatalist -Idatalist.mb-1 -O -Z -V", shell_word(dir, qdir, sizeof(qdir)));
-        /* int shellstatus = */ system(command);
+        /* int shellstatus = */ mbnavadjust_system(verbose, command);
       }
       sprintf(filename, "%s/%s.dir/mbgrid.cmd", project_output.path, project_output.name);
       if ((tfp = fopen(filename, "w")) != NULL) {

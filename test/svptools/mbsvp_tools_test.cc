@@ -345,6 +345,7 @@ TEST(LocationTest, CommentLengthLimit) {
 using AnnotateTest = TempDirTest;
 
 TEST_F(AnnotateTest, KeepsCommentsAndData) {
+  // binary: the same bytes on every platform (no CRLF on Windows)
   std::ofstream(Path("a.svp"), std::ios::binary) << "## MB-SVP head\n# MBSVPBEST_LOCATION old\n## more\n0.0 1500.0\n";
   char message[MBSVP_MESSAGE_SIZE];
   int error = MB_ERROR_NO_ERROR;
@@ -742,7 +743,7 @@ TEST(PathTest, Absolute) {
 TEST(QuoteTest, Quotes) {
   char out[64];
 #ifdef _WIN32
-  /* cmd.exe, which system() runs on Windows, quotes with double quotes */
+  // cmd.exe quoting: double quotes, a single quote needs no escape
   EXPECT_STREQ("\"a b\"", mbsvp_quote("a b", out, sizeof(out)));
   EXPECT_STREQ("\"it's\"", mbsvp_quote("it's", out, sizeof(out)));
 #else
@@ -800,24 +801,18 @@ TEST_F(UtilTest, DirectoriesAndCommands) {
 }
 
 TEST(CommandTest, InterruptedChildIsSeen) {
-#ifdef _WIN32
-  /* a console program ended by Ctrl-C exits with STATUS_CONTROL_C_EXIT, 0xC000013A */
-  const std::string script =
-      (std::filesystem::temp_directory_path() / ("mbsvp_interrupt" + std::to_string(getpid()) + ".bat")).string();
-  std::ofstream(script, std::ios::binary) << "@exit /b -1073741510\r\n";
-  const char *argv[] = {script.c_str(), nullptr};
-#else
-  const char *argv[] = {"sh", "-c", "kill -INT $$", nullptr};
-#endif
   int exit_code = 0;
   int error = MB_ERROR_NO_ERROR;
   mbsvp_interrupted = 0;
+#ifdef _WIN32
+  // A Windows program stopped by Ctrl-C exits with STATUS_CONTROL_C_EXIT.
+  EXPECT_EQ(MB_FAILURE, mbsvp_run_shell(0, "exit -1073741510", &exit_code, &error));
+#else
+  const char *argv[] = {"sh", "-c", "kill -INT $$", nullptr};
   EXPECT_EQ(MB_FAILURE, mbsvp_run_command(0, argv, nullptr, nullptr, &exit_code, &error));
+#endif
   EXPECT_EQ(1, mbsvp_interrupted);
   mbsvp_interrupted = 0;
-#ifdef _WIN32
-  std::filesystem::remove(script);
-#endif
 }
 
 /*--------------------------------------------------------------------*/

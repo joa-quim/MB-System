@@ -43,5 +43,34 @@ const CMD = mbprog("utilities", "mbcopy")
 		end
 	end
 
+	@testset "CommentsAreCopiedWhole" begin
+		# The drivers of these formats used to cut each comment off after 7 characters, on reading and
+		# in format 231 on writing too. The input is a real EM120 file. Format 231 (lidar) cannot take
+		# its pings, so a time window leaves them out.
+		source = abspath(joinpath("testdata", "mb56", "nbp1403-filtered-em120.mb56"))
+		mbcopy = abspath(CMD)
+		mbinfo = joinpath(dirname(mbcopy), "mbinfo" * MB_EXE)
+		note = join(fill("comment", 16), ' ')	# 127 characters, the most that format 71 can store
+		no_pings = ["-B2030/1/1/0/0/0", "-E2031/1/1/0/0/0"]
+		for (format, options) in ((32, String[]), (33, String[]), (71, String[]), (167, String[]), (231, no_pings))
+			mktempdir() do tmp
+				cd(tmp) do
+					cp(source, "line.mb56")
+					write("notes.txt", note * "\n")
+					copy = "copy.mb$format"
+					mbcheck(vcat([mbcopy, "-F56/$format", "-Iline.mb56", "-O" * copy, "-Cnotes.txt"], options);
+					        stderr_to_stdout = true)
+					output = unixlines(mbcheck([mbinfo, "-C", "-F$format", "-I" * copy]; stderr_to_stdout = true))
+					comments = split(split(split(output, "Comments in file")[2], "Data Totals:")[1], '\n')
+					for comment in (note, "Control Parameters:", "  Input file:         line.mb56",
+					                "  Input MBIO format:  56", "  Output file:        " * copy,
+					                "  Output MBIO format: $format", "  Longitude bounds:   -360.000000 360.000000")
+						@test "  " * comment in comments
+					end
+				end
+			end
+		end
+	end
+
 	# TODO(schwehr): Add tests of actual usage.
 end

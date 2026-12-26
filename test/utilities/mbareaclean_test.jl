@@ -7,6 +7,9 @@
 include(joinpath(@__DIR__, "..", "mbtest.jl"))
 
 const CMD = mbprog("utilities", "mbareaclean")
+# synthetic swath data writer built in the build's test/utilities (test/utilities/mbcube_synthetic.cc)
+const SYNTHETIC = isempty(MB_BUILD_DIR) ? abspath("mbcube_synthetic" * MB_EXE) :
+                  joinpath(MB_BUILD_DIR, "test", "utilities", "mbcube_synthetic" * MB_EXE)
 
 @testset "mbareaclean" begin
 	@testset "NoArgs" begin
@@ -63,6 +66,30 @@ const CMD = mbprog("utilities", "mbareaclean")
 				after = edits()
 				for edit in before
 					@test edit in after
+				end
+			end
+		end
+	end
+
+	@testset "CommentRecords" begin
+		# comment records, which mbcopy writes at the start of its output, must not stop mbareaclean
+		# from evaluating the pings that follow them
+		if !isfile(SYNTHETIC)
+			@test_skip "mbcube_synthetic not built"
+		else
+			cmd = abspath(CMD)
+			mktempdir() do tmp
+				cd(tmp) do
+					mbcheck([SYNTHETIC, joinpath(tmp, "flat.mb71"), "flat", "100", "0"])
+					mbcheck([joinpath(dirname(cmd), "mbcopy" * MB_EXE), "--input=flat.mb71", "--output=comments.mb71",
+					         "--format=71/71"]; stderr_to_stdout = true)
+					for name in ("flat", "comments")
+						write(name * ".mb-1", name * ".mb71 71\n")
+						output = unixlines(mbcheck([cmd, "--input=" * name * ".mb-1", "--bin-size=20", "--median-filter=0.5/2"];
+						                           stderr_to_stdout = true))
+						pings = [split(line)[1] for line in split(output, '\n') if occursin("total pings processed", line)]
+						@test pings == ["600"]
+					end
 				end
 			end
 		end

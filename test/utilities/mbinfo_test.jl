@@ -50,6 +50,18 @@ const MB21 = abspath(joinpath("testdata", "mb21", "TN136HS.309.snipped.mb21"))
 		@test occursin(r"\"minimum_frequency_khz\"\s*:\s*\"11.000\"", json)
 	end
 
+	@testset "CommentsAreWhole" begin
+		# The drivers of these formats used to cut each comment off after 7 characters.
+		for format in (32, 33, 71, 167)
+			name = "mb$format/TN136HS.309.snipped.mb$format"
+			output = unixlines(mbcheck([CMD, "-C", "-F$format", "-Itestdata/" * name]; stderr_to_stdout = true))
+			comments = split(split(split(output, "Comments in file")[2], "Data Totals:")[1], '\n')
+			@test comments[2:3] == ["  These data copied by program MBcopy", "  MB-system Version 5.7.6beta1"]
+			@test "    Input file:         test/utilities/testdata/mb21/TN136HS.309.snipped.mb21" in comments
+			@test "    Output file:        test/utilities/testdata/" * name in comments
+		end
+	end
+
 	@testset "BackscatterNotAvailable" begin
 		output = mbcheck([CMD, "-I" * MB21, "--backscatter"])
 		@test occursin("Level information not available for this format", output)

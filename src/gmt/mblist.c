@@ -627,7 +627,7 @@ static int mb_get_raw_simrad3(int verbose, void *mbio_ptr, int *mode, int *ipuls
 }
 
 static int mb_get_raw(int verbose, void *mbio_ptr, int *mode, int *ipulse_length,
-                      int *png_count, int *sample_rate, double *absorption, int *max_range,
+                      int *png_count, int *sample_rate, double *absorption, double *frequency, int *max_range,
                       int *r_zero, int *r_zero_corr, int *tvg_start, int *tvg_stop,
                       double *bsn, double *bso, int *tx, int *tvg_crossover,
                       int *nbeams_ss, int *npixels, int *beam_samples, int *start_sample,
@@ -641,7 +641,7 @@ static int mb_get_raw(int verbose, void *mbio_ptr, int *mode, int *ipulse_length
 
 	struct mb_io_struct *mb_io_ptr = (struct mb_io_struct *)mbio_ptr;
 	*mode = -1; *ipulse_length = 0; *png_count = 0; *sample_rate = 0;
-	*absorption = 0; *max_range = 0; *r_zero = 0; *r_zero_corr = 0;
+	*absorption = 0; *frequency = NAN; *max_range = 0; *r_zero = 0; *r_zero_corr = 0;
 	*tvg_start = 0; *tvg_stop = 0; *bsn = 0; *bso = 0; *tx = 0;
 	*tvg_crossover = 0; *nbeams_ss = 0; *npixels = 0;
 	for (int i = 0; i < mb_io_ptr->beams_bath_max; i++) {
@@ -674,6 +674,29 @@ static int mb_get_raw(int verbose, void *mbio_ptr, int *mode, int *ipulse_length
 			*sample_rate = (int)(ss_sample_rate + 0.5);
 			*absorption = ss_absorption;
 			*ipulse_length = (int)(ss_tx_pulse_width * 1.0e6 + 0.5);  /* seconds -> usec (as for .L) */
+			*frequency = ss_frequency;
+		}
+		}
+		break;
+	case MBF_GSFGENMB:
+		{
+		/* GSF: the settings logged in the sensor specific subrecord, through the
+			 format-independent mb_sonarsettings() accessor (R2Sonic pings only). Pings
+			 from other sensors keep their place in the listing with these values unknown. */
+		double ss_frequency, ss_sample_rate, ss_tx_pulse_width, ss_power, ss_gain;
+		double ss_absorption, ss_spreading, ss_sound_velocity, ss_beamwidth_tx, ss_beamwidth_rx;
+		int ss_kind = MB_DATA_NONE;
+		int ss_error = MB_ERROR_NO_ERROR;
+		if (mb_sonarsettings(verbose, mbio_ptr, mb_io_ptr->store_data, &ss_kind, &ss_frequency, &ss_sample_rate,
+												 &ss_tx_pulse_width, &ss_power, &ss_gain, &ss_absorption, &ss_spreading, &ss_sound_velocity,
+												 &ss_beamwidth_tx, &ss_beamwidth_rx, &ss_error) == MB_SUCCESS) {
+			*sample_rate = (int)(ss_sample_rate + 0.5);
+			*absorption = ss_absorption;
+			*ipulse_length = (int)(ss_tx_pulse_width * 1.0e6 + 0.5);  /* seconds -> usec (as for .L) */
+			*frequency = ss_frequency;
+		}
+		else {
+			*absorption = NAN;
 		}
 		}
 		break;
@@ -689,6 +712,7 @@ static int mb_get_raw(int verbose, void *mbio_ptr, int *mode, int *ipulse_length
 		fprintf(stderr, "dbg2       png_count:       %d\n", *png_count);
 		fprintf(stderr, "dbg2       sample_rate:     %d\n", *sample_rate);
 		fprintf(stderr, "dbg2       absorption:      %f\n", *absorption);
+		fprintf(stderr, "dbg2       frequency:       %f\n", *frequency);
 		fprintf(stderr, "dbg2       max_range:       %d\n", *max_range);
 		fprintf(stderr, "dbg2       r_zero:          %d\n", *r_zero);
 		fprintf(stderr, "dbg2       r_zero_corr:     %d\n", *r_zero_corr);
@@ -865,7 +889,7 @@ static int parse(struct GMT_CTRL *GMT, struct MBLIST_CTRL *Ctrl, struct GMT_OPTI
 			} else { GMT_Report(API, GMT_MSG_NORMAL, "Syntax error -%c option\n", opt->option); n_errors++; }
 			break;
 		case 'J': case 'j':
-			sscanf(opt->arg, "%1023s", Ctrl->J.proj);
+			sscanf(mb_gmt_projection(opt->arg), "%1023s", Ctrl->J.proj);
 			Ctrl->J.active = true;
 			break;
 		case 'K': case 'k':
@@ -1290,6 +1314,7 @@ int GMT_mblist(void *V_API, int mode, void *args) {
 	int count = 0, invert = 0, flip = 0;
 	int mode_v = 0, ipulse_length = 0, png_count = 0, sample_rate = 0;
 	double absorption = 0.0;
+	double frequency = NAN;
 	int max_range = 0, r_zero = 0, r_zero_corr = 0, tvg_start = 0, tvg_stop = 0;
 	double bsn_v = 0.0, bso_v = 0.0, mback = 0.0;
 	int nback = 0, tx = 0, tvg_crossover = 0, nbeams_ss = 0, npixels = 0;
@@ -1612,6 +1637,10 @@ int GMT_mblist(void *V_API, int mode, void *args) {
 				case 'a': cdl_emit(output[i], outfile, "float", "absorption", "Mean absorption", "dB/km",
 					&signflip_next_value, &invert_next_value, true, true, true, true);
 					ttimes_next_value = false; raw_next_value = false; break;
+				case 'h': /* sonar frequency */
+					cdl_emit(output[i], outfile, "float", "frequency", "Sonar frequency", "Hz",
+					&signflip_next_value, &invert_next_value, true, true, true, true);
+					ttimes_next_value = false; raw_next_value = false; break;
 				case 'B': cdl_emit(output[i], outfile, "float", "bsn", "Normal incidence backscatter", "dB",
 					&signflip_next_value, &invert_next_value, true, true, true, true);
 					ttimes_next_value = false; raw_next_value = false; break;
@@ -1873,12 +1902,22 @@ int GMT_mblist(void *V_API, int mode, void *args) {
 					                   tt_angles_null, tt_heave, tt_alongtrack_offset, &tt_sensordepth, &tt_ssv, &error);
 				}
 				if (error == MB_ERROR_NO_ERROR && use_raw) {
-					status = mb_get_raw(verbose, mbio_ptr, &mode_v, &ipulse_length, &png_count, &sample_rate, &absorption, &max_range,
+					status = mb_get_raw(verbose, mbio_ptr, &mode_v, &ipulse_length, &png_count, &sample_rate, &absorption, &frequency, &max_range,
 					                    &r_zero, &r_zero_corr, &tvg_start, &tvg_stop, &bsn_v, &bso_v, &tx, &tvg_crossover,
 					                    &nbeams_ss, &npixels, beam_samples, start_sample, range, depression, bs, ss_pixels, &error);
 				}
 				if (error == MB_ERROR_NO_ERROR && use_gains) {
 					status = mb_gains(verbose, mbio_ptr, store_ptr, &kind, &transmit_gain, &pulse_length, &receive_gain, &error);
+
+					/* GSF pings from sensors whose gains are not logged keep their place in the listing */
+					if (kind == MB_DATA_DATA && error == MB_ERROR_UNINTELLIGIBLE
+							&& ((struct mb_io_struct *)mbio_ptr)->format == MBF_GSFGENMB) {
+						transmit_gain = NAN;
+						pulse_length = NAN;
+						receive_gain = NAN;
+						error = MB_ERROR_NO_ERROR;
+						status = MB_SUCCESS;
+					}
 				}
 			} else {
 				status = mb_get(verbose, mbio_ptr, &kind, &pings_read, time_i, &time_d, &navlon, &navlat, &speed, &heading,
@@ -2449,6 +2488,8 @@ int GMT_mblist(void *V_API, int mode, void *args) {
 								else printsimplevalue(verbose, output[i], bs[k], 5, 1, ascii, &invert_next_value, &signflip_next_value, &error);
 								raw_next_value = false; break;
 							case 'a': printsimplevalue(verbose, output[i], absorption, 5, 2, ascii, &invert_next_value, &signflip_next_value, &error); raw_next_value = false; break;
+							case 'h': /* sonar frequency */
+								printsimplevalue(verbose, output[i], frequency, 8, 0, ascii, &invert_next_value, &signflip_next_value, &error); raw_next_value = false; break;
 							case 'B': printsimplevalue(verbose, output[i], bsn_v, 5, 2, ascii, &invert_next_value, &signflip_next_value, &error); raw_next_value = false; break;
 							case 'b': printsimplevalue(verbose, output[i], bso_v, 5, 2, ascii, &invert_next_value, &signflip_next_value, &error); raw_next_value = false; break;
 							case 'c':
@@ -2860,6 +2901,8 @@ int GMT_mblist(void *V_API, int mode, void *args) {
 								count = count * 10 + list[i] - '0'; break;
 							case 'A': printsimplevalue(verbose, output[i], bs[beam_vertical], 5, 1, ascii, &invert_next_value, &signflip_next_value, &error); raw_next_value = false; break;
 							case 'a': printsimplevalue(verbose, output[i], absorption, 5, 2, ascii, &invert_next_value, &signflip_next_value, &error); raw_next_value = false; break;
+							case 'h': /* sonar frequency */
+								printsimplevalue(verbose, output[i], frequency, 8, 0, ascii, &invert_next_value, &signflip_next_value, &error); raw_next_value = false; break;
 							case 'B': printsimplevalue(verbose, output[i], bsn_v, 5, 2, ascii, &invert_next_value, &signflip_next_value, &error); raw_next_value = false; break;
 							case 'b': printsimplevalue(verbose, output[i], bso_v, 5, 2, ascii, &invert_next_value, &signflip_next_value, &error); raw_next_value = false; break;
 							case 'c':

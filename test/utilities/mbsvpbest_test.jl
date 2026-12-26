@@ -292,6 +292,20 @@ end
 		end
 	end
 
+	@testset "DatalistPathsWithBlanks" begin
+		with_swath() do dir, swath, output, env
+			folder = joinpath(dir, "leg 2")
+			mkdir(folder)
+			line = joinpath(folder, "line 58 a.all")
+			cp(swath, line)
+			write(joinpath(folder, "my list.mb-1"), "line 58 a.all 58\n")
+			run_tool(output, env, "-I", write_list(dir, "leg 2/my list.mb-1 -1"), "-P", "none", "-R", "01")
+			@test ranking(output)["inputs"] == [realpath(line)]
+			out = run_tool(output, env, "-I", write_list(dir, "leg 2/no such line.all 58"), "-P", "none", "-R", "01"; code = 1)
+			@test occursin("no such line.all", out)
+		end
+	end
+
 	@testset "BadGridFolder" begin
 		with_swath() do dir, swath, output, env
 			out, code = mbrun([CMD, "-S", joinpath(dir, "none"), "-I", swath, "-O", output]; stderr_to_stdout = true, env)

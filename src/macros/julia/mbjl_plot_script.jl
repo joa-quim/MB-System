@@ -195,8 +195,9 @@ function list_swath_files(file_data::AbstractString, fmt::Integer, region::OptS 
     out = _run_capture(Cmd(cmd))
     files = Tuple{String,Int}[]
     for line in split(out, r"\r\n|\n|\r")
-        parts = split(line)
-        if length(parts) >= 2
+        # path, format and weight: the path may contain blanks
+        parts = match(r"^(.*\S)\s+(\S+)\s+(\S+)\s*$", line)
+        if parts !== nothing
             push!(files, (String(parts[1]), pyint(parts[2])))
         end
     end

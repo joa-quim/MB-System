@@ -602,7 +602,7 @@ int GMT_mbareaclean(void *V_API, int mode, void *args) {
 
 		while (!done) {
 			error = MB_ERROR_NO_ERROR;
-			status &= mb_read(verbose, mbio_ptr, &kind, &pingsread, time_i, &time_d, &navlon, &navlat, &speed, &heading,
+			status = mb_read(verbose, mbio_ptr, &kind, &pingsread, time_i, &time_d, &navlon, &navlat, &speed, &heading,
 			                  &distance, &altitude, &sensordepth, &beams_bath, &beams_amp, &pixels_ss, beamflag, bath, amp,
 			                  bathlon, bathlat, ss, sslon, sslat, comment, &error);
 

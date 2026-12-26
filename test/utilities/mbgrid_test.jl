@@ -37,6 +37,35 @@ function read_ascii_grid(path)
 	return values
 end
 
+# The lines of an ascii grid without the two header lines that name the user and the time
+grid_text(path) = split(unixlines(read(path, String)), '\n')[3:end]
+
+# The bounds and the cell spacing of an ascii grid
+function ascii_grid_region(path)
+	lines = split(read(path, String), '\n')
+	nx, ny = (parse(Int, v) for v in split(lines[3]))
+	bounds = [parse(Float64, v) for v in split(lines[4])]
+	return bounds, [(bounds[2] - bounds[1]) / (nx - 1), (bounds[4] - bounds[3]) / (ny - 1)]
+end
+
+# Whether two grids have the same nodes and values that differ by at most delta
+same_values(a, b, delta) = length(a) == length(b) && all(abs(v - w) <= delta for (v, w) in zip(a, b))
+
+# The bounds "west/east/south/north" (WGS84, degrees) in NAD27 (EPSG:4267), or nothing if they cannot
+# be had. `reference` holds them as calculated with the best transformation, which needs grid files
+# of PROJ that many installations lack; `output`, of a run with that projection, then names the missing
+# files, and the bounds come from the installed cs2cs, which lacks the same files.
+function nad27_bounds(bounds, reference, output)
+	occursin("The PROJ library lacks", output) || return reference
+	Sys.which("cs2cs") === nothing && return nothing
+	w, e, s, n = split(bounds, '/')
+	corners = map(((s, w), (n, e))) do (lat, lon)
+		text = read(pipeline(`cs2cs -f %.10f EPSG:4326 EPSG:4267`; stdin = IOBuffer("$lat $lon\n")), String)
+		return split(text)[1:2]
+	end
+	return join([corners[1][2], corners[2][2], corners[1][1], corners[2][1]], '/')
+end
+
 # Absolute errors of the grid nodes that have data, and the node count.
 function depth_errors(path, truth)
 	values = read_ascii_grid(path)
@@ -339,6 +368,242 @@ const BOUNDS = ["-R-124.51/-124.49/40.79/40.81", "-E10/10/meters"]
 					@test code == 0
 					@test occursin("Predicted surface set at", output)
 				end
+			end
+		end
+	end
+
+	@testset "BackgroundGridSize" begin
+		# with a background (-K) the background points are held in arrays first allocated for twice as
+		# many points as grid cells, which must not be more points than the spline interpolation takes;
+		# larger grids are refused with status 12 before the background is read (with 19000 x 19000 cells
+		# mbgrid could not allocate the arrays, and above about 716 million cells their size wrapped around)
+		cmd = [abspath(CMD), "--input=datalist.mb-1", "--bounds=-120.0121/-120.0108/39.2139/39.2155"]
+		with_tahoe() do
+			mbcheck(vcat(cmd, ["--dimensions=20/20", "--output=background"]); stderr_to_stdout = true)
+			@test isfile("background.grd")
+			output, code = mbrun(vcat(cmd, ["--dimensions=19000/19000", "--background-data=background.grd",
+			                                "--output-format=1", "--output=refused"]); stderr_to_stdout = true)
+			@test code == 12
+			@test occursin("Grid dimensions too large for a background (-K)", output)
+			@test occursin("at most 357913940 cells", output)
+			@test !occursin("Extracting background", output)
+		end
+	end
+
+	@testset "Background" begin
+		# a background grid (-K) fills the cells without data and leaves the others as they are; mbgrid
+		# reads it with GMT programs and deletes its temporary grids with rm
+		if Sys.which("gmt") === nothing || Sys.which("rm") === nothing
+			@test_skip "gmt or rm not found"
+		else
+			cmd = [abspath(CMD), "--input=datalist.mb-1", "--bounds=-120.0121/-120.0108/39.2139/39.2155"]
+			with_tahoe() do
+				mbcheck(vcat(cmd, ["--dimensions=20/20", "--output=background"]); stderr_to_stdout = true)
+				grid = vcat(cmd, ["--spacing=0.00006/0.00006/degrees", "--output-format=1"])
+				mbcheck(vcat(grid, "--output=plain"); stderr_to_stdout = true)
+				output = mbcheck(vcat(grid, ["--background-data=background.grd", "--output=filled"]); stderr_to_stdout = true)
+				@test occursin("background points", output)
+				plain = read_ascii_grid("plain.asc")
+				filled = read_ascii_grid("filled.asc")
+				@test length(filled) == 23 * 28
+				@test all(<(99990.0), filled)
+				data = [(p, f) for (p, f) in zip(plain, filled) if p < 99990.0]
+				@test length(data) > 20
+				@test all(p == f for (p, f) in data)
+			end
+		end
+	end
+
+	@testset "SplineInterpolation" begin
+		# spline interpolation (-C) takes every cell set from the data as a point, fills empty cells within
+		# clip cells of the data (mode 2) and leaves the cells set from the data as they are
+		cmd = [abspath(CMD), "--input=datalist.mb-1", "--bounds=-120.0121/-120.0108/39.2139/39.2155",
+		       "--spacing=0.00006/0.00006/degrees", "--output-format=1"]
+		with_tahoe() do
+			mbcheck(vcat(cmd, "--output=plain"); stderr_to_stdout = true)
+			output = mbcheck(vcat(cmd, ["--clip=3/2", "--output=clip"]); stderr_to_stdout = true)
+			plain = read_ascii_grid("plain.asc")
+			clip = read_ascii_grid("clip.asc")
+			nset = count(<(99990.0), plain)
+			@test nset > 20
+			@test occursin("spline interpolation with $nset data points", output)
+			@test length(clip) == length(plain)
+			@test count(<(99990.0), clip) > 2 * nset
+			@test all(p == c for (p, c) in zip(plain, clip) if p < 99990.0)
+		end
+	end
+
+	@testset "SpacingUnits" begin
+		# -E takes one value for both directions, the units after either value (also without a slash) and
+		# the unit names in any case; a projected grid (-J) converts every unit to meters. mbgrid used to
+		# ignore -E with one value, read the units by their first letter ("minutes" as meters, "ARCSEC" as
+		# degrees) and use the values of a projected grid as meters whatever their units
+		unitcmd = [abspath(CMD), "--input=datalist.mb-1", "--bounds=-120.0121/-120.0108/39.2139/39.2155", "--output-format=1"]
+		with_tahoe() do
+			function grid(options...)
+				output = unixlines(mbcheck(vcat(unitcmd, collect(String, options), "--output=grid"); stderr_to_stdout = true))
+				return grid_text("grid.asc"), output
+			end
+
+			# geographic grids
+			meters, _ = grid("--spacing=10/10/meters")
+			@test split(meters[1]) == ["12", "19"]
+			for spacing in ("10", "10/m", "10m", "10/10m", "0.01/0.01/KM", "0.01/0.01km", "10/10/Metres")
+				@test grid("--spacing=" * spacing)[1] == meters
+			end
+			arcsec, _ = grid("--spacing=0.3/0.3/arcsec")
+			@test arcsec[1] != meters[1]
+			for spacing in ("0.3/arcsec", "0.3/0.3/ARCSEC", "0.3/0.3/sec", "0.005/0.005/minutes")
+				@test grid("--spacing=" * spacing)[1] == arcsec
+			end
+
+			# an unknown word is read as before, by its first letter, with a warning
+			unknown, output = grid("--spacing=10/10/metric")
+			@test unknown == meters
+			@test occursin("units \"metric\" (-E) are not known; read as meters", output)
+
+			# projected grids: every unit is converted to meters, angles at the central latitude; 0.36
+			# arcsec are about 8.6 m east-west and 11.1 m north-south
+			meters, _ = grid("--projection=UTM10N", "--spacing=10/10/meters")
+			for spacing in ("10", "0.01/0.01/km", "0.01/km", "0.01/0.01km", "32.808398950131235/32.808398950131235/feet")
+				@test grid("--projection=UTM10N", "--spacing=" * spacing)[1] == meters
+			end
+			_, output = grid("--projection=UTM10N", "--spacing=0.36/0.36/arcsec")
+			spacing = [split(line) for line in split(output, '\n') if startswith(line, "Specified E") || startswith(line, "Specified N")]
+			@test [s[end] for s in spacing] == ["meters", "meters"]
+			@test abs(parse(Float64, spacing[1][end-1]) - 8.6) <= 0.1
+			@test abs(parse(Float64, spacing[2][end-1]) - 11.1) <= 0.1
+
+			# an argument that cannot be read stops the program (it used to be ignored)
+			for option in ("--spacing=abc", "--spacing=10m/20m")
+				output, code = mbrun(vcat(unitcmd, [option, "--output=refused"]); stderr_to_stdout = true)
+				@test code == 9
+				@test occursin("Invalid grid spacing option: " * option, output)
+			end
+		end
+	end
+
+	@testset "ProjectionInFeet" begin
+		# a projection in feet (EPSG:2226, California zone 2 in US survey feet) gives the grids of the same
+		# projection in meters (EPSG:26942) with the bounds and the cell spacing in feet. mbgrid used to
+		# take the feet as meters: -E1/1/meters made cells of 1 foot, and the footprint (-F5, -F6) and CUBE
+		# (-F9) algorithms mixed feet with depths in meters
+		foot = 1200.0 / 3937.0
+		cmd = [abspath(CMD), "--input=datalist.mb-1", "--output-format=1"]
+		lonlat = "--bounds=-120.0119/-120.0110/39.2140/39.2154"
+		with_tahoe() do
+			# the bounds, cell spacing and values of the grid
+			function grid(epsg, options...)
+				output = mbcheck(vcat(cmd, ["--projection=EPSG:" * epsg, "--output=grid"], collect(String, options));
+				                 stderr_to_stdout = true)
+				return ascii_grid_region("grid.asc")..., read_ascii_grid("grid.asc"), output
+			end
+
+			for options in (["--algorithm=1"], ["--algorithm=2"], ["--algorithm=5"], ["--algorithm=6"], ["--algorithm=9"],
+			                ["--algorithm=1", "--shift=10/20"], ["--algorithm=1", "--shift=10/20/2"])
+				bounds, spacing, meters, _ = grid("26942", lonlat, "--spacing=1/1/meters!", options...)
+				bounds_ft, spacing_ft, feet, output = grid("2226", lonlat, "--spacing=1/1/meters!", options...)
+				@test occursin("Projection units: US survey feet", output)
+				@test same_values(bounds_ft .* foot, bounds, 0.001)
+				@test same_values(spacing, [1.0, 1.0], 0.0001)
+				@test same_values(spacing_ft, [1.0, 1.0] ./ foot, 0.0001)
+				@test count(<(99990.0), meters) > 40
+				@test same_values(meters, feet, 0.02)
+			end
+
+			# feet are the feet of the projection; values without units are meters
+			_, spacing, _, _ = grid("2226", lonlat, "--spacing=3/3/feet!")
+			@test abs(spacing[1] - 3.0) <= 1.0e-6
+			_, spacing, _, _ = grid("2226", lonlat, "--spacing=2!")
+			@test abs(spacing[1] - 2.0 / foot) <= 0.0001
+
+			# bounds as eastings and northings are in the units of the projection
+			bounds, _, _, _ = grid("2226", "--bounds=7124892/7125158/2210101/2210617", "--spacing=1/1/meters")
+			@test same_values(bounds, [7124892.0, 7125158.0, 2210101.0, 2210617.0], 0.001)
+
+			# LTM in lower case is the same projection; with an origin it used to be refused
+			local_bounds, _, _, _ = grid("2226", lonlat, "--spacing=1", "--projection=LTM-120.01/39.21")
+			lower, _, _, _ = grid("2226", lonlat, "--spacing=1", "--projection=ltm-120.01/39.21")
+			@test lower == local_bounds
+			@test abs(lower[1]) < 1000.0
+
+			# WGS84 given with -J is the same as no -J
+			mbcheck(vcat(cmd, [lonlat, "--spacing=1", "--output=geographic"]); stderr_to_stdout = true)
+			grid("4326", lonlat, "--spacing=1")
+			@test grid_text("grid.asc") == grid_text("geographic.asc")
+		end
+	end
+
+	@testset "GeographicDatum" begin
+		# a geographic coordinate system in another datum (EPSG:4267, NAD27): the bounds are in that datum,
+		# and the grid has the values of the WGS84 grid of the same area. The shift was calculated with
+		# cs2cs from PROJ: 89 m east and 10 m north
+		cmd = [abspath(CMD), "--input=datalist.mb-1", "--spacing=1"]
+		wgs84 = ["--bounds=-120.0119/-120.0110/39.2140/39.2154"]
+		wide = ["--bounds=-120.016/-120.007/39.211/39.219", "--spacing=5", "--clip=20", "--algorithm=1"]
+		with_tahoe() do
+			function grid(options)
+				output = mbcheck(vcat(cmd, options, ["--output-format=1", "--output=grid"]); stderr_to_stdout = true)
+				return read_ascii_grid("grid.asc"), output
+			end
+			# without -R the bounds are those of the data, converted to the datum
+			_, output = grid(["--algorithm=1", "--projection=EPSG:4267"])
+			@test parse(Int, match(r"Bins set using data: +(\d+)", output)[1]) > 40
+
+			small = nad27_bounds("-120.0119/-120.0110/39.2140/39.2154",
+			                     "-120.0108694135/-120.0099693971/39.2140881540/39.2154881571", output)
+			large = nad27_bounds("-120.016/-120.007/39.211/39.219", "-120.0149694/-120.0059693/39.2110881/39.2190881", output)
+			function compare(options, options27, delta)
+				values, _ = grid(vcat(wgs84, options))
+				values27, output27 = grid(vcat(["--bounds=" * small, "--projection=EPSG:4267"], options27))
+				@test occursin("Grid projection: EPSG:4267", output27)
+				@test count(<(99990.0), values) > 40
+				@test same_values(values, values27, delta)
+			end
+
+			if small === nothing || large === nothing
+				@test_skip "PROJ lacks grid files and cs2cs was not found"
+			else
+				for algorithm in ("1", "2", "6", "9")
+					compare(["--algorithm=" * algorithm], ["--algorithm=" * algorithm], 0.01)
+				end
+
+				# a CUBE predicted surface in either datum
+				wide27 = vcat(["--bounds=" * large, "--projection=EPSG:4267"], wide[2:end])
+				for (root, options) in (("wide", wide), ("wide27", wide27))
+					mbcheck(vcat(cmd, options, "--output=" * root); stderr_to_stdout = true)
+				end
+				cube(surface) = ["--algorithm=9", "--cube-extractor=predicted", "--cube-prediction=" * surface]
+				compare(cube("wide.grd"), cube("wide27.grd"), 0.1)
+				compare(cube("wide27.grd"), cube("wide.grd"), 0.1)
+			end
+
+			# an area outside the area of use of the datum is an error (EPSG:4230, European Datum 1950)
+			output, code = mbrun(vcat(cmd, wgs84, ["--algorithm=1", "--projection=EPSG:4230", "--output=refused"]);
+			                     stderr_to_stdout = true)
+			@test code != 0
+			@test occursin("not inside the area of use", output)
+		end
+	end
+
+	@testset "ListOfFilesWithBlanks" begin
+		# mbgrid lists the files that it used in a datalist named after the grid; with blanks in their
+		# paths, gridding that datalist makes the same grid again
+		options = ["--bounds=-120.0121/-120.0108/39.2139/39.2155", "--dimensions=23/28", "--output-format=1"]
+		cmd = abspath(CMD)
+		src = abspath(joinpath("testdata", "mb51", TAHOE))
+		mktempdir() do tmp
+			survey = joinpath(tmp, "lake survey")
+			mkdir(survey)
+			cp(src, joinpath(survey, "line 134.mb51"))
+			write(joinpath(survey, "datalist.mb-1"), "line 134.mb51 51\n")
+			cd(tmp) do
+				for (datalist, root) in ((joinpath(survey, "datalist.mb-1"), "first"), ("first.mb-1", "second"))
+					mbcheck(vcat([cmd, "--input=" * datalist, "--output=" * root], options); stderr_to_stdout = true)
+				end
+				first_grid = read_ascii_grid("first.asc")
+				@test count(<(99990.0), first_grid) > 20
+				@test first_grid == read_ascii_grid("second.asc")
 			end
 		end
 	end

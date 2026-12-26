@@ -506,7 +506,7 @@ static int parse_mbswath2las(struct GMT_CTRL *GMT, struct MBSWATH2LAS_CTRL *Ctrl
 		case 'J':
 		case 'j':
 			Ctrl->J.active = true;
-			strncpy(Ctrl->J.pars, opt->arg, MB_PATH_MAXLINE - 1);
+			strncpy(Ctrl->J.pars, mb_gmt_projection(opt->arg), MB_PATH_MAXLINE - 1);
 			break;
 		case 'L':
 		case 'l':
@@ -791,7 +791,7 @@ int GMT_mbswath2las(void *V_API, int mode, void *args) {
                strcmp(projection_pars, "L") == 0 || strcmp(projection_pars, "l") == 0) {
         if (sscanf(projection_pars, "LTM%lf/%lf", &reference_lon, &reference_lat) == 2 ||
             sscanf(projection_pars, "ltm%lf/%lf", &reference_lon, &reference_lat) == 2) {
-          strncpy(projection_id, projection_pars, sizeof(projection_id));
+          snprintf(projection_id, sizeof(projection_id), "LTM%s", &projection_pars[3]);
         } else {
           reference_lon = 0.5 * (gbnd[0] + gbnd[1]);
           reference_lat = 0.5 * (gbnd[2] + gbnd[3]);

@@ -244,7 +244,7 @@ static int parse(struct GMT_CTRL *GMT, struct MBNAVLIST_CTRL *Ctrl, struct GMT_O
 			} else { GMT_Report(API, GMT_MSG_NORMAL, "Syntax error -%c option\n", opt->option); n_errors++; }
 			break;
 		case 'J': case 'j':
-			sscanf(opt->arg, "%1023s", Ctrl->J.proj);
+			sscanf(mb_gmt_projection(opt->arg), "%1023s", Ctrl->J.proj);
 			Ctrl->J.active = true;
 			break;
 		case 'K': case 'k':

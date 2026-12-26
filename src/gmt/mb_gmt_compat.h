@@ -16,7 +16,7 @@
  * The older struct's long_option holds 30 characters (6.5: 254); MB_GMT_COMPAT_PRE65 lets a row
  * that needs more give a shorter form there.
  *
- * Include it right after gmt_dev.h. With GMT >= 6.5 it defines nothing.
+ * Include it right after gmt_dev.h. With GMT >= 6.5 it defines only mb_gmt_projection().
  */
 
 #ifndef MB_GMT_COMPAT_H
@@ -68,5 +68,13 @@ static inline unsigned int mb_gmt_get_required_double(struct GMT_CTRL *GMT, char
 #define gmt_get_required_double(GMT, text, option, modifier, value) mb_gmt_get_required_double(GMT, text, option, modifier, value)
 
 #endif /* GMT_TP_STANDARD */
+
+/* The projection given with -J, as typed: GMT_Create_Options() puts a '+' in front of EPSG:n and of a
+ * number (for its history), which mb_proj_init() and PROJ do not take. */
+static inline const char *mb_gmt_projection(const char *arg) {
+	if (arg[0] == '+' && (isdigit((unsigned char)arg[1]) || !strncmp(&arg[1], "EPSG:", 5) || !strncmp(&arg[1], "epsg:", 5)))
+		return &arg[1];
+	return arg;
+}
 
 #endif /* MB_GMT_COMPAT_H */

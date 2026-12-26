@@ -106,12 +106,14 @@ typedef enum {
 
 /* --- Control structure -----------------------------------------------
  * Original mbcopy.cc uses short options. Map them directly to GMT options:
+ *   -A                        convert GSF beam amplitudes from magnitudes to dB
  *   -Byr/mo/da/hr/mn/sc       begin time
  *   -Ccommentfile             insert comments from file
  *   -D                        bathymetry-only output (for mbldeoih/fbt)
  *   -Eyr/mo/da/hr/mn/sc       end time
  *   -Fiformat[/oformat[/mformat]]  input/output/merge formats
  *   -Iinfile                  input swath file or datalist
+ *   -Kfmin/fmax               copy only pings with a sonar frequency (kHz) in this range
  *   -Llonflip                 longitude flip mode
  *   -Mmergefile               merge bathymetry from a parallel file
  *   -N                        strip comments (twice -> strip non-bath records too)
@@ -123,12 +125,14 @@ typedef enum {
  *   -Ttimegap                 maximum allowed time gap (minutes)
  */
 struct MBCOPY_CTRL {
+	struct mbc_A { bool active; } A;
 	struct mbc_B { bool active; int btime_i[7]; } B;
 	struct mbc_C { bool active; char *commentfile; } C;
 	struct mbc_D { bool active; } D;
 	struct mbc_E { bool active; int etime_i[7]; } E;
 	struct mbc_F { bool active; int iformat, oformat, mformat; int n; } F;
 	struct mbc_I { bool active; char *ifile; } I;
+	struct mbc_K { bool active; double frequency_min, frequency_max; } K;	/* kHz */
 	struct mbc_L { bool active; int lonflip; } L;
 	struct mbc_M { bool active; char *mfile; } M;
 	struct mbc_N { bool active; int count; } N;
@@ -1018,6 +1022,7 @@ static int mbcopy_reson8k_to_gsf(struct GMTAPI_CTRL *API, int verbose,
 /* Translation table from the program's long options to its short ones */
 static struct GMT_KEYWORD_DICTIONARY module_kw[] = {
 	/* separator, short_option, long_option, short_directives, long_directives, short_modifiers, long_modifiers, transproc_mask */
+	{ 0, 'A', "amplitude-to-db", "", "", "", "", GMT_TP_STANDARD },
 	{ 0, 'B', "begin-time",      "", "", "", "", GMT_TP_STANDARD },
 	{ 0, 'C', "comment-file",    "", "", "", "", GMT_TP_STANDARD },
 	{ 0, 'D', "bathymetry-only", "", "", "", "", GMT_TP_STANDARD },
@@ -1025,6 +1030,7 @@ static struct GMT_KEYWORD_DICTIONARY module_kw[] = {
 	{ 0, 'F', "format",          "", "", "", "", GMT_TP_STANDARD },
 	{ 0, 'H', "help",            "", "", "", "", GMT_TP_STANDARD },
 	{ 0, 'I', "input",           "", "", "", "", GMT_TP_STANDARD },
+	{ 0, 'K', "frequency-range", "", "", "", "", GMT_TP_STANDARD },
 	{ 0, 'L', "lonflip",         "", "", "", "", GMT_TP_STANDARD },
 	{ 0, 'M', "merge-file",      "", "", "", "", GMT_TP_STANDARD },
 	{ 0, 'N', "strip-comments",  "", "", "", "", GMT_TP_STANDARD },
@@ -1042,8 +1048,8 @@ static int usage(struct GMTAPI_CTRL *API, int level) {
 	gmt_show_name_and_purpose(API, THIS_MODULE_LIB, THIS_MODULE_NAME, THIS_MODULE_PURPOSE);
 	if (level == GMT_MODULE_PURPOSE) return GMT_NOERROR;
 	GMT_Message(API, GMT_TIME_NONE,
-		"usage: mbcopy -Iinfile -Ooutfile [-Byr/mo/da/hr/mn/sc -Ccommentfile -D\n"
-		"\t-Eyr/mo/da/hr/mn/sc -Fiformat/oformat/mformat -Llonflip -Mmergefile -N\n"
+		"usage: mbcopy -Iinfile -Ooutfile [-A -Byr/mo/da/hr/mn/sc -Ccommentfile -D\n"
+		"\t-Eyr/mo/da/hr/mn/sc -Fiformat/oformat/mformat -Kfmin/fmax -Llonflip -Mmergefile -N\n"
 		"\t-Ppings -Qsleep_factor -Rw/e/s/n -Sspeed -Ttimegap -V -H]\n\n");
 	if (level == GMT_SYNOPSIS) return GMT_MODULE_SYNOPSIS;
 	GMT_Message(API, GMT_TIME_NONE,
@@ -1052,8 +1058,8 @@ static int usage(struct GMTAPI_CTRL *API, int level) {
 		"\twindowing in time and space and ping averaging.  The input and\n"
 		"\toutput data formats may differ, though not all possible combinations\n"
 		"\tmake sense.  The default input and output streams are stdin and stdout.\n\n"
-		"\tThe program's long options are kept: --begin-time --comment-file --bathymetry-only --end-time\n"
-		"\t--format --help --input --lonflip --merge-file --output --ping-average --sleep-factor --bounds\n"
+		"\tThe program's long options are kept: --amplitude-to-db --begin-time --comment-file --bathymetry-only --end-time\n"
+		"\t--format --frequency-range --help --input --lonflip --merge-file --output --ping-average --sleep-factor --bounds\n"
 		"\t--speed-minimum --strip-comments --time-gap --verbose.\n\n");
 	GMT_Option(API, "V,.");
 	return GMT_MODULE_USAGE;
@@ -1072,6 +1078,10 @@ static int parse(struct GMT_CTRL *GMT, struct MBCOPY_CTRL *Ctrl, struct GMT_OPTI
 				Ctrl->I.ifile = strdup(opt->arg);
 				Ctrl->I.active = true;
 			}
+			break;
+		case 'A':
+		case 'a':
+			Ctrl->A.active = true;
 			break;
 		case 'B':
 		case 'b': {
@@ -1129,6 +1139,15 @@ static int parse(struct GMT_CTRL *GMT, struct MBCOPY_CTRL *Ctrl, struct GMT_OPTI
 			Ctrl->M.mfile = strdup(opt->arg);
 			Ctrl->M.active = true;
 			break;
+		case 'K':
+		case 'k':
+			if (sscanf(opt->arg, "%lf/%lf", &Ctrl->K.frequency_min, &Ctrl->K.frequency_max) == 2)
+				Ctrl->K.active = true;
+			else {
+				GMT_Report(API, GMT_MSG_ERROR, "Option -K: expected fmin/fmax, got %s\n", opt->arg);
+				n_errors++;
+			}
+			break;
 		case 'N':
 		case 'n':
 			Ctrl->N.count++;
@@ -1185,6 +1204,14 @@ static int parse(struct GMT_CTRL *GMT, struct MBCOPY_CTRL *Ctrl, struct GMT_OPTI
 	}
 
 	return n_errors ? GMT_PARSE_ERROR : GMT_OK;
+}
+
+/* closes the open files before an error return: unlike the program the session goes on */
+static void mbcopy_close(int verbose, void **imbio_ptr, void **mmbio_ptr, void **ombio_ptr) {
+	int error = MB_ERROR_NO_ERROR;
+	if (*imbio_ptr != NULL) mb_close(verbose, imbio_ptr, &error);
+	if (*mmbio_ptr != NULL) mb_close(verbose, mmbio_ptr, &error);
+	if (*ombio_ptr != NULL) mb_close(verbose, ombio_ptr, &error);
 }
 
 #define bailout(code)  { gmt_M_free_options(mode); return (code); }
@@ -1264,6 +1291,10 @@ int GMT_mbcopy(void *V_API, int mode, void *args) {
 	if (Ctrl->O.active) strncpy(ofile, Ctrl->O.ofile, MB_PATH_MAXLINE - 1);
 	double sleep_factor = Ctrl->Q.active ? Ctrl->Q.sleep_factor : 1.0;
 	bool use_sleep = Ctrl->Q.active;
+	bool amplitude_to_db = Ctrl->A.active;
+	bool use_frequency = Ctrl->K.active;
+	double frequency_min = Ctrl->K.frequency_min;  /* kHz */
+	double frequency_max = Ctrl->K.frequency_max;  /* kHz */
 
 	if (verbose == 1) {
 		GMT_Report(API, GMT_MSG_NORMAL, "\nProgram %s\n", program_name);
@@ -1309,6 +1340,10 @@ int GMT_mbcopy(void *V_API, int mode, void *args) {
 		GMT_Report(API, GMT_MSG_NORMAL, "dbg2       bath only:      %d\n", bathonly);
 		GMT_Report(API, GMT_MSG_NORMAL, "dbg2       use sleep:      %d\n", use_sleep);
 		GMT_Report(API, GMT_MSG_NORMAL, "dbg2       sleep factor:   %f\n", sleep_factor);
+		GMT_Report(API, GMT_MSG_NORMAL, "dbg2       amplitude to dB:%d\n", amplitude_to_db);
+		GMT_Report(API, GMT_MSG_NORMAL, "dbg2       use frequency:  %d\n", use_frequency);
+		GMT_Report(API, GMT_MSG_NORMAL, "dbg2       frequency min:  %f\n", frequency_min);
+		GMT_Report(API, GMT_MSG_NORMAL, "dbg2       frequency max:  %f\n", frequency_max);
 		GMT_Report(API, GMT_MSG_NORMAL, "dbg2       fbtversion:     %d\n", fbtversion);
 	}
 
@@ -1401,6 +1436,7 @@ int GMT_mbcopy(void *V_API, int mode, void *args) {
 	int idata = 0;
 	int icomment = 0;
 	int odata = 0;
+	int ofrequency = 0;  /* survey pings left out by the frequency range */
 	int ocomment = 0;
 	int nbath, namp, nss;
 	int istart_bath, iend_bath, offset_bath;
@@ -1411,6 +1447,7 @@ int GMT_mbcopy(void *V_API, int mode, void *args) {
 
 	/* sleep variable */
 	double time_d_last = 0.0;
+	bool time_d_last_set = false;
 	unsigned int sleep_time;
 
 	FILE *fp;
@@ -1527,6 +1564,39 @@ int GMT_mbcopy(void *V_API, int mode, void *args) {
 	else
 		copymode = MBCOPY_PARTIAL;
 
+	/* the frequency range needs the sonar settings of each ping, and no ping averaging */
+	if (use_frequency && imb_io_ptr->mb_io_sonarsettings == NULL) {
+		fprintf(stderr, "\nInput format %d does not provide the sonar frequency of its pings:\n", imb_io_ptr->format);
+		fprintf(stderr, "the --frequency-range (-K) option cannot be used with it\n");
+		fprintf(stderr, "\nProgram <%s> Terminated\n", program_name);
+		mbcopy_close(verbose, &imbio_ptr, &mmbio_ptr, &ombio_ptr);
+		Return(GMT_RUNTIME_ERROR);
+	}
+	if (use_frequency && !(frequency_min <= frequency_max)) {
+		fprintf(stderr, "\nThe --frequency-range (-K) minimum %f kHz is above the maximum %f kHz\n", frequency_min, frequency_max);
+		fprintf(stderr, "\nProgram <%s> Terminated\n", program_name);
+		mbcopy_close(verbose, &imbio_ptr, &mmbio_ptr, &ombio_ptr);
+		Return(GMT_RUNTIME_ERROR);
+	}
+	if (use_frequency && pings != 1) {
+		fprintf(stderr, "\nThe --frequency-range (-K) option cannot be used with ping averaging (-P%d)\n", pings);
+		fprintf(stderr, "\nProgram <%s> Terminated\n", program_name);
+		mbcopy_close(verbose, &imbio_ptr, &mmbio_ptr, &ombio_ptr);
+		Return(GMT_RUNTIME_ERROR);
+	}
+
+	/* the conversion of beam amplitudes to dB is made in GSF files only */
+#ifdef ENABLE_GSF
+	if (amplitude_to_db && (imb_io_ptr->format != MBF_GSFGENMB || omb_io_ptr->format != MBF_GSFGENMB || merge)) {
+#else
+	if (amplitude_to_db) {
+#endif
+		fprintf(stderr, "\nThe --amplitude-to-db (-A) option needs GSF (format 121) input and output, without merging\n");
+		fprintf(stderr, "\nProgram <%s> Terminated\n", program_name);
+		mbcopy_close(verbose, &imbio_ptr, &mmbio_ptr, &ombio_ptr);
+		Return(GMT_RUNTIME_ERROR);
+	}
+
 #ifdef ENABLE_GSF
 	/* quit if an unsupported copy to GSF is requested */
 	if (omb_io_ptr->format == MBF_GSFGENMB && copymode == MBCOPY_PARTIAL) {
@@ -1534,6 +1604,7 @@ int GMT_mbcopy(void *V_API, int mode, void *args) {
 				   imb_io_ptr->format, omb_io_ptr->format);
 		GMT_Report(API, GMT_MSG_NORMAL, "Please consider writing the necessary translation code for mbcopy.c \n");
 		GMT_Report(API, GMT_MSG_NORMAL, "\tand contributing it to the MB-System community\n");
+		mbcopy_close(verbose, &imbio_ptr, &mmbio_ptr, &ombio_ptr);
 		Return(GMT_RUNTIME_ERROR);
 	}
 #endif
@@ -1607,6 +1678,7 @@ int GMT_mbcopy(void *V_API, int mode, void *args) {
 		mb_error(verbose, error, &message);
 		GMT_Report(API, GMT_MSG_NORMAL, "\nMBIO Error allocating data arrays:\n%s\n", message);
 		GMT_Report(API, GMT_MSG_NORMAL, "\nProgram <%s> Terminated\n", program_name);
+		mbcopy_close(verbose, &imbio_ptr, &mmbio_ptr, &ombio_ptr);
 		Return(GMT_RUNTIME_ERROR);
 	}
 
@@ -1634,6 +1706,7 @@ int GMT_mbcopy(void *V_API, int mode, void *args) {
 		if ((fp = fopen(commentfile, "r")) == NULL) {
 			GMT_Report(API, GMT_MSG_NORMAL, "\nUnable to Open Comment File <%s> for reading\n", commentfile);
 			GMT_Report(API, GMT_MSG_NORMAL, "\nProgram <%s> Terminated\n", program_name);
+			mbcopy_close(verbose, &imbio_ptr, &mmbio_ptr, &ombio_ptr);
 			Return(GMT_RUNTIME_ERROR);
 		}
 
@@ -1750,6 +1823,20 @@ int GMT_mbcopy(void *V_API, int mode, void *args) {
 		status = mb_put_comment(verbose, ombio_ptr, comment, &error);
 		if (error == MB_ERROR_NO_ERROR)
 			ocomment++;
+		if (amplitude_to_db) {
+			strncpy(comment, "", 256);
+			snprintf(comment, sizeof(comment), "  Beam amplitudes converted from magnitudes to dB (20 log10)");
+			status = mb_put_comment(verbose, ombio_ptr, comment, &error);
+			if (error == MB_ERROR_NO_ERROR)
+				ocomment++;
+		}
+		if (use_frequency) {
+			strncpy(comment, "", 256);
+			snprintf(comment, sizeof(comment), "  Frequency range:    %f %f kHz", frequency_min, frequency_max);
+			status = mb_put_comment(verbose, ombio_ptr, comment, &error);
+			if (error == MB_ERROR_NO_ERROR)
+				ocomment++;
+		}
 		strncpy(comment, "", 256);
 		snprintf(comment, sizeof(comment), " ");
 		status = mb_put_comment(verbose, ombio_ptr, comment, &error);
@@ -1796,6 +1883,28 @@ int GMT_mbcopy(void *V_API, int mode, void *args) {
 				inbounds = true;
 			else if (error == MB_ERROR_OUT_BOUNDS || error == MB_ERROR_OUT_TIME)
 				inbounds = false;
+		}
+
+		/* leave out survey pings outside the frequency range */
+		bool frequency_skip = false;
+		if (use_frequency && kind == MB_DATA_DATA && error == MB_ERROR_NO_ERROR && inbounds) {
+			int fkind = MB_DATA_NONE;
+			int ferror = MB_ERROR_NO_ERROR;
+			double frequency, sample_rate, tx_pulse_width, power, gain, absorption, spreading, sound_velocity;
+			double beamwidth_tx, beamwidth_rx;
+			if (mb_sonarsettings(verbose, imbio_ptr, imb_io_ptr->store_data, &fkind, &frequency, &sample_rate, &tx_pulse_width, &power, &gain,
+													 &absorption, &spreading, &sound_velocity, &beamwidth_tx, &beamwidth_rx, &ferror) != MB_SUCCESS) {
+				fprintf(stderr, "\nThe sonar frequency of input ping %d (time %d %d %d %d %d %d %d) is not recorded:\n", idata,
+								time_i[0], time_i[1], time_i[2], time_i[3], time_i[4], time_i[5], time_i[6]);
+				fprintf(stderr, "the --frequency-range (-K) option cannot be used with this file\n");
+				fprintf(stderr, "\nProgram <%s> Terminated\n", program_name);
+				Return(GMT_RUNTIME_ERROR);
+			}
+			if (frequency < 1000.0 * frequency_min || frequency > 1000.0 * frequency_max) {
+				inbounds = false;
+				frequency_skip = true;
+				ofrequency++;
+			}
 		}
 
 		if (merge && kind == MB_DATA_DATA && error == MB_ERROR_NO_ERROR && inbounds) {
@@ -1885,10 +1994,11 @@ int GMT_mbcopy(void *V_API, int mode, void *args) {
 		}
 
 		/* do sleep if required */
-		if (use_sleep && kind == MB_DATA_DATA && error <= MB_ERROR_NO_ERROR && idata == 1) {
+		if (use_sleep && kind == MB_DATA_DATA && error <= MB_ERROR_NO_ERROR && !frequency_skip && !time_d_last_set) {
 			time_d_last = time_d;
+			time_d_last_set = true;
 		}
-		else if (use_sleep && kind == MB_DATA_DATA && error <= MB_ERROR_NO_ERROR && idata > 1) {
+		else if (use_sleep && kind == MB_DATA_DATA && error <= MB_ERROR_NO_ERROR && !frequency_skip) {
 			sleep_time = (unsigned int)(sleep_factor * (time_d - time_d_last));
 #ifdef _WIN32
 			Sleep(sleep_time * 1000);
@@ -2073,6 +2183,21 @@ int GMT_mbcopy(void *V_API, int mode, void *args) {
 			}
 		}
 
+#ifdef ENABLE_GSF
+		/* convert the beam amplitudes from magnitudes to dB */
+		if (amplitude_to_db && kind == MB_DATA_DATA && error == MB_ERROR_NO_ERROR && inbounds) {
+			int db_error = MB_ERROR_NO_ERROR;
+			if (mbsys_gsf_amplitude_to_db(verbose, ostore_ptr, &db_error) != MB_SUCCESS) {
+				GMT_Report(API, GMT_MSG_NORMAL, "\nThe beam amplitudes of input ping %d (time %d %d %d %d %d %d %d) are not linear\n", idata,
+				           time_i[0], time_i[1], time_i[2], time_i[3], time_i[4], time_i[5], time_i[6]);
+				GMT_Report(API, GMT_MSG_NORMAL, "magnitudes: they are in dB already (multiplier other than 1), were converted before,\n");
+				GMT_Report(API, GMT_MSG_NORMAL, "were reduced by mbprocess, or are mean calibrated amplitudes\n");
+				GMT_Report(API, GMT_MSG_NORMAL, "\nProgram <%s> Terminated\n", program_name);
+				Return(GMT_RUNTIME_ERROR);
+			}
+		}
+#endif
+
 		/* write some data */
 		if (ostore_ptr != NULL &&
 		    ((kind != MB_DATA_COMMENT && error == MB_ERROR_NO_ERROR && inbounds) ||
@@ -2114,6 +2239,9 @@ int GMT_mbcopy(void *V_API, int mode, void *args) {
 	if (verbose >= 1) {
 		fprintf(stderr, "\n%d input data records\n", idata);
 		fprintf(stderr, "%d input comment records\n", icomment);
+		if (use_frequency)
+			fprintf(stderr, "%d input data records outside the frequency range %g to %g kHz\n", ofrequency, frequency_min,
+							frequency_max);
 		fprintf(stderr, "%d output data records\n", odata);
 		fprintf(stderr, "%d output comment records\n", ocomment);
 	}

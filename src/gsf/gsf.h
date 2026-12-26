@@ -2619,7 +2619,7 @@ MBGSF_API int OPTLK       gsfWrite(int handle, gsfDataID * id, gsfRecords * reco
  *    GSF_SINGLE_BEAM_ENCODE_FAILED
  */
 
-int OPTLK       gsfLoadScaleFactor(gsfScaleFactors *sf, unsigned int subrecordID, char c_flag, double precision, int offset);
+MBGSF_API int OPTLK       gsfLoadScaleFactor(gsfScaleFactors *sf, unsigned int subrecordID, char c_flag, double precision, int offset);
 /*
  * Description : gsfLoadScaleFactor should be used to load the ping
  *   record scale factor structure.  This function ensures that the
@@ -2708,7 +2708,7 @@ int gsfIntError(void);
  * Error Conditions : none
  */
 
-const char *gsfStringError(void);
+MBGSF_API const char *gsfStringError(void);
 /* Description : This function is used to return a short message describing
  *  the most recent error encountered.  This function need only be called if
  *  a -1 is returned from one of the gsf functions.
@@ -2842,7 +2842,7 @@ MBGSF_API int OPTLK       gsfPutMBParams(const gsfMBParams *p, gsfRecords *rec, 
  *   GSF_MEMORY_ALLOCATION_FAILED
  */
 
-int OPTLK       gsfGetMBParams(const gsfRecords *rec, gsfMBParams *p, int *numArrays);
+MBGSF_API int OPTLK       gsfGetMBParams(const gsfRecords *rec, gsfMBParams *p, int *numArrays);
 /* Description : This function moves swath bathymetry sonar processing
  *    parameters from external, form to internal form.  The external
  *    "KEYWORD=VALUE" format parameters are read from a processing_params
@@ -3226,7 +3226,7 @@ int gsfIsNewSurveyLine(int handle, const gsfRecords *rec, double azimuth_change,
  *  none
  */
 
-void gsfInitializeMBParams (gsfMBParams *p);
+MBGSF_API void gsfInitializeMBParams (gsfMBParams *p);
 /********************************************************************
  *
  * Function Name : gsfInitializeMBParams

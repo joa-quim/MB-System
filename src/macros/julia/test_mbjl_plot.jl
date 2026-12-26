@@ -92,12 +92,21 @@ function cli_tests()
     println("scratch dir: $tmp")
     datalist = joinpath(tmp, "datalist.mb-1")
     write(datalist, "$(TESTDATA) 21\n")
+    blank_file = joinpath(tmp, "leg 2", "line 21 a.mb21")
+    mkdir(dirname(blank_file))
+    cp(TESTDATA, blank_file)
+    blank_datalist = joinpath(tmp, "my list.mb-1")
+    write(blank_datalist, "leg 2/line 21 a.mb21 21 1.0\n")
+    listed = script.list_swath_files(blank_datalist, -1)
+    ok &= check("datalist entry with blanks in its path",
+                length(listed) == 1 && samefile(blank_file, listed[1][1]) && listed[1][2] == 21, string(listed))
 
     cases = [
         "nav" => String[],
         "contour" => ["-C", "5", "-N", "0.01/0.05"],
         "fill" => ["-G1", "--coast", "--coast-resolution", "l"],
         "single" => ["-I", TESTDATA, "-G2"],
+        "blanks" => ["-I", blank_datalist, "-G1"],
     ]
     julia = Base.julia_cmd()
     for (tag, extra) in cases

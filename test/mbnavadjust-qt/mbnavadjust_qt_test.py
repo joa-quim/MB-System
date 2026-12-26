@@ -39,6 +39,10 @@ VIEW_TEST = os.environ["MBNAVADJUST_QT_VIEW_TEST"]
 WINDOW_TEST = os.environ["MBNAVADJUST_QT_WINDOW_TEST"]
 EMBED_TEST = os.environ["MBNAVADJUST_QT_EMBED_TEST"]
 
+# Every program run has a time limit, so that a program that hangs fails its test and the others still
+# run: 60 s, and 300 s for --update-grids and for the test programs, whose own watchdog stops them after
+# 120 s and prints how far they got.
+
 # the usage line of --renderer, and its values as the line about a bad one lists them
 RENDERER_USAGE = "--renderer=auto|metal|d3d11|d3d12|vulkan|opengl|legacy-gl|null"
 RENDERER_VALUES = "auto, metal, d3d11, d3d12, vulkan, opengl, legacy-gl and null"
@@ -87,7 +91,7 @@ class MbnavadjustQtTest(unittest.TestCase):
         subprocess.run(
             [MERGE, "--create-project=" + os.path.join(base, "p.nvh"), "--section-length=2",
              "--section-soundings=20000", "--import=" + os.path.join(base, "list.mb-1") + ":-1", "--find-crossings"],
-            cwd=base, env=cls.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+            cwd=base, env=cls.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=60)
         cls.base = base
         cls.count = 0
 
@@ -96,18 +100,17 @@ class MbnavadjustQtTest(unittest.TestCase):
         shutil.rmtree(cls.top, ignore_errors=True)
 
     def project(self):
-        """A fresh copy of the project; the project file holds its own location."""
+        """A fresh copy of the project, in a folder with a blank; the project file holds its own location."""
         cls = type(self)
         cls.count += 1
-        # forward slashes: mbnavadjust splits the project name from its folder at a "/"
-        work = os.path.join(cls.top, "run%d" % cls.count).replace("\\", "/")
+        work = os.path.join(cls.top, "run %d" % cls.count)
         os.makedirs(work)
         shutil.copy(os.path.join(cls.base, "p.nvh"), work)
         shutil.copytree(os.path.join(cls.base, "p.dir"), os.path.join(work, "p.dir"))
-        path = work + "/p.nvh"
+        path = os.path.join(work, "p.nvh")
         with open(path, encoding="latin-1") as stream:
             text = stream.read()
-        # functions as replacements: a Windows path holds backslashes
+        # functions as replacements: the paths are literal text (a Windows path has backslashes)
         text = re.sub(r"^PATH\t.*$", lambda m: "PATH\t" + work + "/", text, count=1, flags=re.M)
         text = re.sub(r"^HOME\t.*$", lambda m: "HOME\t" + path, text, count=1, flags=re.M)
         text = re.sub(r"^DATADIR\t.*$", lambda m: "DATADIR\t" + work + "/p.dir", text, count=1, flags=re.M)
@@ -122,9 +125,9 @@ class MbnavadjustQtTest(unittest.TestCase):
         return script
 
     def replay(self, path, commands):
-        script = self.script(path, "open " + path + "\n" + commands)
+        script = self.script(path, "open \"" + path + "\"\n" + commands)
         run = subprocess.run([PROGRAM, "--replay=" + script], cwd=os.path.dirname(path), env=self.env,
-                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True)
+                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True, timeout=60)
         self.assertEqual(run.returncode, 0, run.stdout[-2000:])
         return run.stdout.split("--- state\n")[1:]
 
@@ -136,11 +139,11 @@ class MbnavadjustQtTest(unittest.TestCase):
         return self.values(state, "enabled").count(widget + " 1") == 1
 
     def test_usage(self):
-        out = subprocess.check_output([PROGRAM, "--help"], universal_newlines=True)
+        out = subprocess.check_output([PROGRAM, "--help"], universal_newlines=True, timeout=60)
         self.assertIn("Program mbnavadjust-qt", out)
         self.assertIn("--input=project", out)
         self.assertIn(RENDERER_USAGE, out)
-        self.assertNotEqual(subprocess.call([PROGRAM, "--nosuchoption"], stderr=subprocess.DEVNULL), 0)
+        self.assertNotEqual(subprocess.call([PROGRAM, "--nosuchoption"], stderr=subprocess.DEVNULL, timeout=60), 0)
         # --renderer leaves argv before getopt_long reads it, in both forms; a bad value stays there, and
         # getopt_long's usage error also wins over -H. No case gets to the window (offscreen in case one did).
         env = dict(self.env)
@@ -164,12 +167,12 @@ class MbnavadjustQtTest(unittest.TestCase):
         script = path + ".script"
         with open(script, "w") as stream:
             stream.write("nosuchcommand\n")
-        self.assertNotEqual(subprocess.call([PROGRAM, "--replay=" + script], stderr=subprocess.DEVNULL), 0)
+        self.assertNotEqual(subprocess.call([PROGRAM, "--replay=" + script], stderr=subprocess.DEVNULL, timeout=60), 0)
 
     def test_dump_shows_every_list(self):
         path = self.project()
         run = subprocess.run([PROGRAM, "--input=" + path, "--dump"], cwd=os.path.dirname(path), env=self.env,
-                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True)
+                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True, timeout=60)
         self.assertEqual(run.returncode, 0)
         self.assertEqual(run.stdout.count("--- state\n"), 16)
         self.assertIn("list-title: Crossings:", run.stdout)
@@ -215,6 +218,15 @@ class MbnavadjustQtTest(unittest.TestCase):
         state = self.replay(path, "list truecrossings\nclick 1\nnext\nstate\n")[0]
         self.assertEqual(self.values(state, "window")[0], "mode 1 status 2 current -1 -1 -1 -1")
 
+    def test_log_file_opened_once(self):
+        # Opening a project opened its log file a second time and left the first stream open until the
+        # program ended, which then wrote that stream's lines after everything else.
+        path = self.project()
+        self.replay(path, "close\nopen \"%s\"\nclose\n" % path)
+        with open(os.path.join(os.path.dirname(path), "p.dir", "log.txt"), encoding="latin-1") as stream:
+            lines = [line.rstrip("\n") for line in stream if line.strip()]
+        self.assertRegex(lines[-1], r"^Log file .*/log\.txt closed$", "\n".join(lines[-14:]))
+
     def test_mouse_on_the_contour_plot(self):
         path = self.project()
         states = self.replay(path, "list crossings\nclick 2\nstate\ncontpress 1 300 300\ncontmove 340 280\n"
@@ -228,11 +240,11 @@ class MbnavadjustQtTest(unittest.TestCase):
 
     def test_contours_from_layers_match_shared_code(self):
         path = self.project()
-        run = subprocess.run([PROGRAM, "--replay=" + self.script(path, "open %s\nlist crossings\nclick 2\ncontourcheck\n"
+        run = subprocess.run([PROGRAM, "--replay=" + self.script(path, "open \"%s\"\nlist crossings\nclick 2\ncontourcheck\n"
                                                                        "contpress 1 300 300\ncontmove 330 280\n"
                                                                        "contrelease 1 330 280\ncontourcheck\n" % path)],
                              cwd=os.path.dirname(path), env=self.env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                             universal_newlines=True)
+                             universal_newlines=True, timeout=60)
         self.assertEqual(run.returncode, 0)
         self.assertEqual(re.findall(r"contour-difference: (\d+)", run.stdout), ["0", "0"])
 
@@ -240,7 +252,7 @@ class MbnavadjustQtTest(unittest.TestCase):
         path = self.project()
         prefix = path + "_export"
         subprocess.check_call([PROGRAM, "--input=" + path, "--export=" + prefix, "--crossing=1"], cwd=os.path.dirname(path),
-                              env=self.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                              env=self.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
         for name in ("contour", "misfit", "zoffset"):
             with open("%s_%s.png" % (prefix, name), "rb") as stream:
                 self.assertEqual(stream.read(8), b"\x89PNG\r\n\x1a\n", name)
@@ -253,7 +265,7 @@ class MbnavadjustQtTest(unittest.TestCase):
         self.assertEqual(len(self.values(states[0], "model")), 2)
         self.assertNotEqual(self.values(states[0], "plots")[0].split("|")[3].split(), ["0", "0", "0", "0"])
         run = subprocess.run([VIEW_TEST, path], cwd=os.path.dirname(path), env=self.env, stdout=subprocess.PIPE,
-                             stderr=subprocess.STDOUT, universal_newlines=True)
+                             stderr=subprocess.STDOUT, universal_newlines=True, timeout=300)
         self.assertEqual(run.returncode, 0, run.stdout[-3000:])
 
     def test_window_opened_by_a_host_program(self):
@@ -261,7 +273,7 @@ class MbnavadjustQtTest(unittest.TestCase):
         self.replay(path, "list crossings\nclick 2\nminmisfit\naddtie\nsettie\nnext\nminmisfit\naddtie\nsettie\nnext\n"
                           "minmisfit\naddtie\nsettie\ndismiss\ninvert\nwrite\n")
         run = subprocess.run([EMBED_TEST, path], cwd=os.path.dirname(path), env=self.env, stdout=subprocess.PIPE,
-                             stderr=subprocess.STDOUT, universal_newlines=True)
+                             stderr=subprocess.STDOUT, universal_newlines=True, timeout=300)
         self.assertEqual(run.returncode, 0, run.stdout[-4000:])
 
     def test_main_window(self):
@@ -269,7 +281,7 @@ class MbnavadjustQtTest(unittest.TestCase):
         self.replay(path, "list crossings\nclick 2\nminmisfit\naddtie\nsettie\nnext\nminmisfit\naddtie\nsettie\nnext\n"
                           "minmisfit\naddtie\nsettie\ndismiss\ninvert\nwrite\n")
         run = subprocess.run([WINDOW_TEST, path], cwd=os.path.dirname(path), env=self.env, stdout=subprocess.PIPE,
-                             stderr=subprocess.STDOUT, universal_newlines=True)
+                             stderr=subprocess.STDOUT, universal_newlines=True, timeout=300)
         self.assertEqual(run.returncode, 0, run.stdout[-4000:])
 
     def grid_project(self):

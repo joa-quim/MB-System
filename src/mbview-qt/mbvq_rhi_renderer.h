@@ -50,7 +50,9 @@
  * run, with GLU's meshes (mbvq_rhi_glu.h). Line widths, point sizes and
  * stipple factors are scaled by the view's device pixel ratio (Style). The
  * batch's vertices and instances go up in the frame that filled them, whole:
- * a batch is drawn in the frame that filled it. They, what the plan made of
+ * a batch is drawn in the frame that filled it, and again, without an upload,
+ * in the frames that keep it for a new camera, where only other pick marks
+ * in it send it up again (mbvq_rhi_frame.h). They, what the plan made of
  * them and the contours are dynamic buffers of exactly the size of their
  * data, and the uniform ring one grown by doubling; each is always written
  * whole. The runs' lists, per group of the batch (its thin runs' index list,
@@ -298,6 +300,9 @@ class BatchRenderer : public ViewRenderer {
   /* the GPU-time fallback's fake wait for the next frames
      (RenderOptions::gpu_wait_ms; a view's, mbvq::set_gpu_wait) */
   void set_gpu_wait(double wait_ms) { options_.gpu_wait_ms = wait_ms; }
+  /* whether the next frames' buffers can be made (RenderOptions::fail_buffers;
+     a map view's next frame, mbvq::fail_next_frame) */
+  void set_fail_buffers(bool fail) { options_.fail_buffers = fail; }
   /* the view's press ended (its release, or a lost one), whatever frames
      come: the next pressed frame starts a new press, also where no frame
      without the press came between (a release and a new press before the
@@ -345,8 +350,27 @@ class BatchRenderer : public ViewRenderer {
   bool make_fixed();
   void release_fixed();
   void drop_batch();
+  /* a buffer of a type and a size, made with its native buffers
+     (create_buffer); null if it cannot be made */
   std::unique_ptr<QRhiBuffer> make_buffer(QRhiBuffer::UsageFlags usage, quint32 size,
                                           QRhiBuffer::Type type = QRhiBuffer::Static);
+  /* a buffer or texture just made (create()) has its native objects: on
+     Metal one the device could not allocate is still reported made */
+  bool made_natively(QRhiBuffer *buffer) const;
+  bool made_natively(QRhiTexture *texture) const;
+  /* a buffer Qt reports made without its native buffers, made again small
+     (256 bytes) and destroyed, which lets go of its registration with the
+     QRhi; false if the small one has none either (or fail_small): then it
+     stays registered and must never be deleted */
+  bool drop_registration(QRhiBuffer *buffer, bool fail_small);
+  /* create() of *buffer at the size set, with its native buffers
+     (made_natively); false if it is not made: then it holds none and is no
+     longer registered with the QRhi, or, where it had to stay registered
+     (drop_registration), *buffer is null and the object is kept for the
+     process's life, never deleted */
+  bool create_buffer(std::unique_ptr<QRhiBuffer> *buffer);
+  /* the same for a texture (made again at 1 x 1 pixel) */
+  bool create_texture(std::unique_ptr<QRhiTexture> *texture);
   /* the batch's draws, their buffers and the contours */
   Prepared prepare_batch(QRhiResourceUpdateBatch *updates, const FrameInput &input, QSize pixels);
   /* the uniform ring of this frame; false if there is none, or if it had to
@@ -592,16 +616,14 @@ class MapRenderer final : public BatchRenderer {
   /* the levels the last frame draws, with their triangles' index counts */
   std::vector<LevelKey> drawn_;
   std::vector<uint32_t> drawn_counts_;
-  /* the previous frame's cost outside its preparing and gathering (ms), the
-     level it drew, and whether its window's submission is still to come;
-     during a drag the latest such cost of a frame at each level (< 0: none) */
-  double outside_ms_ = 0.0;
-  int outside_level_ = -1;
+  /* what the frames cost outside their preparing and gathering, those at
+     each level since the drag's first frame, and whether the last frame's
+     window submission is still to come */
+  DragCosts costs_;
   bool submission_due_ = false;
   bool dragging_ = false;
-  double outside_level_ms_[kLevels];
   /* the GPU-time fallback over the terrain's levels, a rule for each
-     zoom's level (started at a drag's first frame, with outside_level_ms_),
+     zoom's level (started at a drag's first frame, as costs_),
      the zoom's level of the last frame (whose rule its waits are fed to),
      and whether the last frame's wait holds uploads, which it then does not
      count */
@@ -760,9 +782,6 @@ class SoundingsRenderer final : public BatchRenderer {
   /* every splat object, the chunks' splat bindings first */
   void release_splat();
   bool make_splat_sets(ChunkGpu *chunk, int positions_set, int colours_set);
-  /* a buffer just made (create()) has its native buffers: on Metal a buffer
-     the device could not allocate is still reported made */
-  bool made_natively(QRhiBuffer *buffer) const;
   /* create() of a splat buffer at the size set, with its native buffers
      (made_natively); false if it is not made, and then it holds none */
   bool create_splat_buffer(QRhiBuffer *buffer);
